@@ -57,6 +57,10 @@ To compile your own OpenSSL version, you'll probably need to install the OpenSSL
 
     apt install git zlib1g-dev make gcc
 
+The equivalent on openSUSE is:
+
+    zypper install git zlib-devel make gcc
+
 Then run
 
     make static
@@ -66,6 +70,10 @@ This will clone the [OpenSSL repository](https://github.com/openssl/openssl), an
 **Please note:** By default, OpenSSL is compiled with `gcc` without further customization. To compile with `clang`, install build dependencies using the commands below.
 
     apt install git zlib1g-dev make clang
+
+The equivalent on openSUSE is:
+
+    zypper install git zlib-devel make clang
 
 Then run
 
