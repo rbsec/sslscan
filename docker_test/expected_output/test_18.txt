@@ -29,17 +29,18 @@ Accepted  TLSv1.2  [32m128[0m bits  [32mECDHE-ECDSA-AES128-GCM-SHA256[0m Cur
 Accepted  TLSv1.2  [32m128[0m bits  [32mTLS_ECDHE_ECDSA_WITH_CAMELLIA_128_GCM_SHA256[0m
 
   [1;34mServer Key Exchange Group(s):[0m
-TLSv1.2  [32m128[0m bits  secp256r1 (NIST P-256)[0m
+TLSv1.2  [32m128[0m bits  [31msecp256r1 (NIST P-256)[0m
 TLSv1.2  [32m192[0m bits  secp384r1 (NIST P-384)[0m
 TLSv1.2  [32m260[0m bits  secp521r1 (NIST P-521)[0m
 TLSv1.2  [32m128[0m bits  [32mx25519[0m
 
   [1;34mSSL Certificate:[0m
 Signature Algorithm: [32msha256WithRSAEncryption[0m
-ECC Curve Name:      prime256v1
+ECC Curve Name:      [31mprime256v1[0m
 ECC Key Strength:    128[0m
 
 Subject:  itspeanutbutterjellytime.com
 Issuer:   /C=XX/ST=Nowhere in particular/L=Nowhere[0m
+
 Not valid before: [32mDec 22 19:01:56 2019 GMT[0m
 Not valid after:  [32mDec 22 19:01:56 2029 GMT[0m

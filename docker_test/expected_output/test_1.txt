@@ -97,7 +97,7 @@ Accepted  [33mTLSv1.0[0m  [32m128[0m bits  [33mTLS_DHE_RSA_WITH_SEED_CBC_SH
 Accepted  [33mTLSv1.0[0m  [32m128[0m bits  [33mTLS_ECDHE_RSA_WITH_RC4_128_SHA[0m
 
   [1;34mServer Key Exchange Group(s):[0m
-TLSv1.2  [32m128[0m bits  secp256r1 (NIST P-256)[0m
+TLSv1.2  [32m128[0m bits  [31msecp256r1 (NIST P-256)[0m
 
   [1;34mSSL Certificate:[0m
 Signature Algorithm: [32msha256WithRSAEncryption[0m
@@ -105,5 +105,6 @@ RSA Key Strength:    2048
 
 Subject:  whythefuckwasibreached.com
 Issuer:   /C=XX/ST=Nowhere in particular/L=Nowhere[0m
+
 Not valid before: [32mDec  3 03:01:23 2019 GMT[0m
 Not valid after:  [32mDec  3 03:01:23 2029 GMT[0m
