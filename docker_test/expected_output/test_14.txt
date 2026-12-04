@@ -59,5 +59,6 @@ RSA Key Strength:    [32m3072[0m
 
 Subject:  lmgtfy.com
 Issuer:   /C=XX/ST=Nowhere in particular/L=Nowhere[0m
+
 Not valid before: [32mDec  3 04:07:43 2019 GMT[0m
 Not valid after:  [32mDec  3 04:07:43 2029 GMT[0m
