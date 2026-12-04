@@ -2116,7 +2116,13 @@ int checkCertificate(struct sslCheckOptions *options, const SSL_METHOD *sslMetho
                                                     else if (keyBits < 128)
                                                         color = COL_YELLOW;
 
-                                                    printf("ECC Curve Name:      %s\n", ec_group_name);
+                                                    if (strstr(ec_group_name, "prime256v1")) {
+                                                        printf("ECC Curve Name:      %s%s%s\n", COL_RED,ec_group_name,RESET);
+                                                    }
+                                                    else {
+                                                        printf("ECC Curve Name:      %s\n", ec_group_name);
+                                                    }
+
                                                     printf("ECC Key Strength:    %s%d%s\n\n", color, keyBits, RESET);
                                                     printf_xml("   <pk error=\"false\" type=\"EC\" curve_name=\"%s\" bits=\"%d\" />\n", ec_group_name, keyBits);
                                                     EC_KEY_free(ec_key); ec_key = NULL;
@@ -5708,7 +5714,7 @@ int testSupportedGroups(struct sslCheckOptions *options) {
     {0x0014, "secp224k1", 112, COL_YELLOW, NID_secp224k1, NID_TYPE_ECDHE, 0},
     {0x0015, "secp224r1", 112, COL_YELLOW, NID_secp224r1, NID_TYPE_ECDHE, 0},
     {0x0016, "secp256k1", 128, COL_GREEN, NID_secp256k1, NID_TYPE_ECDHE, 0},  /* Marked green since this is the very well-tested Bitcoin curve. */
-    {0x0017, "secp256r1 (NIST P-256)", 128, COL_PLAIN, NID_X9_62_prime256v1, NID_TYPE_ECDHE, 0},
+    {0x0017, "secp256r1 (NIST P-256)", 128, COL_RED, NID_X9_62_prime256v1, NID_TYPE_ECDHE, 0},
     {0x0018, "secp384r1 (NIST P-384)", 192, COL_PLAIN, NID_secp384r1, NID_TYPE_ECDHE, 0},
     {0x0019, "secp521r1 (NIST P-521)", 260, COL_PLAIN, NID_secp521r1, NID_TYPE_ECDHE, 0},
     {0x001a, "brainpoolP256r1", 128, COL_PLAIN, NID_brainpoolP256r1, NID_TYPE_ECDHE, 0},
@@ -5735,7 +5741,7 @@ int testSupportedGroups(struct sslCheckOptions *options) {
     {0x0200, "MLKEM512", 128, COL_YELLOW, -1, NID_TYPE_MLKEM512, 800},
     {0x0201, "MLKEM768", 192, COL_YELLOW, -1, NID_TYPE_MLKEM768, 1184},
     {0x0202, "MLKEM1024", 256, COL_YELLOW, -1, NID_TYPE_MLKEM1024, 1568},
-    {0x11eb, "SecP256r1MLKEM768", 192, COL_PLAIN, -1, NID_TYPE_SECP256R1MLKEM768, 1249},
+    {0x11eb, "SecP256r1MLKEM768", 192, COL_RED, -1, NID_TYPE_SECP256R1MLKEM768, 1249},
     {0x11ec, "X25519MLKEM768", 192, COL_GREEN, -1, NID_TYPE_X25519MLKEM768, 1216},
     {0x11ed, "SecP384r1MLKEM1024", 256, COL_PLAIN, -1, NID_TYPE_SECP384R1MLKEM1024, 1665},
     /* X25519Kyber768Draft00 is the pre-standard (round 3) Kyber hybrid.  IANA
@@ -6177,7 +6183,7 @@ int testSignatureAlgorithms(struct sslCheckOptions *options) {
     {0x0303, "ecdsa_sha224", COL_YELLOW},
     {0x0401, "rsa_pkcs1_sha256", COL_PLAIN},
     {0x0402, "dsa_sha256", COL_RED},
-    {0x0403, "ecdsa_secp256r1_sha256", COL_PLAIN},
+    {0x0403, "ecdsa_secp256r1_sha256", COL_RED},
     {0x0501, "rsa_pkcs1_sha384", COL_PLAIN},
     {0x0502, "dsa_sha384", COL_RED},
     {0x0503, "ecdsa_secp384r1_sha384", COL_PLAIN},
