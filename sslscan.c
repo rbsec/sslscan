@@ -5855,13 +5855,25 @@ int testSupportedGroups(struct sslCheckOptions *options) {
 
         bs_append_mlkem(1024, key_exchange);
 
-      } else if ((nid_type == NID_TYPE_X25519MLKEM768) || ((nid_type == NID_TYPE_X25519Kyber768Draft00))) {
+      } else if (nid_type == NID_TYPE_X25519MLKEM768) {
         /* Only defined for TLS v1.3. */
         if (tls_version != TLSv1_3)
           continue;
 
         bs_append_mlkem(768, key_exchange);
         bs_append_x25519_pubkey(key_exchange);
+
+      } else if (nid_type == NID_TYPE_X25519Kyber768Draft00) {
+        /* Only defined for TLS v1.3. */
+        if (tls_version != TLSv1_3)
+          continue;
+
+        /* Unlike X25519MLKEM768, the X25519 share comes first here, followed by
+         * the Kyber768 public key (draft-tls-westerbaan-xyber768d00, section 3).
+         * An ML-KEM-768 encapsulation key has the same encoding as a Kyber768
+         * public key. */
+        bs_append_x25519_pubkey(key_exchange);
+        bs_append_mlkem(768, key_exchange);
 
       } else if ((nid_type == NID_TYPE_SECP256R1MLKEM768) || (nid_type == NID_TYPE_SECP384R1MLKEM1024)) {
         /* Only defined for TLS v1.3. */
