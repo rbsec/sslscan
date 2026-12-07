@@ -29,6 +29,8 @@ jobs:
           CC: ${{ matrix.cc }}
       - name: test certificate names
         run: python3 docker_test/test_certificate_names.py
+      - name: test key shares
+        run: python3 docker_test/test_key_shares.py
   build_mingw:
     runs-on: ubuntu-latest
     steps:
