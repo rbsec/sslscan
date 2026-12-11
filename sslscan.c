@@ -160,6 +160,16 @@ SSL_CTX *new_CTX(const SSL_METHOD *method) {
   SSL_CTX_set_security_level(ret, 0);
   SSL_CTX_set_security_callback(ret, security_callback_allow_all);
   SSL_CTX_set_quiet_shutdown(ret, 1);
+
+  /* Advertise pure ML-KEM and SecP hybrids as well as classical groups so
+   * OpenSSL-backed handshakes work against servers that do not offer X25519
+   * (see issue #352, and the pure-MLKEM gap noted in #331). */
+  SSL_CTX_set1_groups_list(ret,
+        "x25519:X25519MLKEM768:secp256r1:secp384r1:secp521r1:x448:"
+        "SecP256r1MLKEM768:SecP384r1MLKEM1024:"
+        "MLKEM768:MLKEM1024:MLKEM512:"
+        "ffdhe2048:ffdhe3072:ffdhe4096:ffdhe6144:ffdhe8192");
+
   return ret;
 }
 
@@ -4843,6 +4853,34 @@ int bs_append_mlkem(unsigned int variant, bs *b) {
 }
 
 
+/* Appends a SecP*MLKEM* hybrid key share (uncompressed EC point || ML-KEM ek).
+ * 'curve' must be an OpenSSL short name such as "P-256" or "P-384". */
+int bs_append_secp_mlkem_hybrid(const char *curve, unsigned int mlkem_variant, bs *b) {
+  EVP_PKEY *key = EVP_EC_gen(curve);
+  if (key == NULL) {
+    fprintf(stderr, "Failed to generate %s key.\n", curve);
+    return 0;
+  }
+
+  unsigned char *pubkey_bytes = NULL;
+  size_t pubkey_bytes_len = EVP_PKEY_get1_encoded_public_key(key, &pubkey_bytes);
+  if ((pubkey_bytes == NULL) || (pubkey_bytes_len == 0)) {
+    fprintf(stderr, "Failed to get public key bytes for %s key.\n", curve);
+    EVP_PKEY_free(key);
+    return 0;
+  }
+
+  bs_append_bytes(b, pubkey_bytes, pubkey_bytes_len);
+  OPENSSL_free(pubkey_bytes);
+  EVP_PKEY_free(key);
+
+  if (!bs_append_mlkem(mlkem_variant, b))
+    return 0;
+
+  return 1;
+}
+
+
 /* Internal function.  Use  bs_append_x25519_pubkey() and bs_append_x448_pubkey() instead. */
 void __bs_append_xstar_pubkey(bs *b, unsigned int gen_x25519) {
   unsigned char public_key[64] = {0};  /* X25519 requires 32 bytes minimum, and X448 requires 56 bytes minimum. */
@@ -5343,10 +5381,13 @@ void tlsExtensionAddSupportedGroups(unsigned int tls_version, bs *tls_extensions
 
   /* The supported groups we send is dependent on what version of TLS we're speaking.  Some groups are only defined for TLS v1.3. */
   if (tls_version == TLSv1_3) {
+    /* Include pure ML-KEM and SecP hybrids here so servers that only offer
+     * those groups can HelloRetryRequest / complete detection (issue #352).
+     * Deliberately do not bloat the default key_share for them (#331). */
     bs_append_bytes(tls_extensions, (unsigned char []) {
       0x00, 0x0a, // Extension: supported_groups (10)
-      0x00, 0x1a, // Extension Length (26)
-      0x00, 0x18, // Supported Groups List Length (24)
+      0x00, 0x24, // Extension Length (36)
+      0x00, 0x22, // Supported Groups List Length (34)
       0x00, 0x17, // secp256r1
       0x00, 0x19, // secp521r1
       0x00, 0x18, // secp384r1
@@ -5357,9 +5398,14 @@ void tlsExtensionAddSupportedGroups(unsigned int tls_version, bs *tls_extensions
       0x01, 0x02, // FFDHE4096
       0x01, 0x03, // FFDHE6144
       0x01, 0x04, // FFDHE8192
+      0x02, 0x00, // MLKEM512
+      0x02, 0x01, // MLKEM768
+      0x02, 0x02, // MLKEM1024
+      0x11, 0xeb, // SecP256r1MLKEM768
       0x11, 0xec, // X25519MLKEM768
+      0x11, 0xed, // SecP384r1MLKEM1024
       0x63, 0x99, // X25519Kyber768Draft00
-    }, 30);
+    }, 40);
   } else {
     bs_append_bytes(tls_extensions, (unsigned char []) {
       0x00, 0x0a, // Extension: supported_groups (10)
@@ -5868,35 +5914,16 @@ int testSupportedGroups(struct sslCheckOptions *options) {
         if (tls_version != TLSv1_3)
           continue;
 
-        /* Set the curve and MLKEM variable appropriately. */
-        char *curve = "P-256";
-        int mlkem_variant = 768;
+        /* OpenSSL expects "P-256" / "P-384" here (not "SecP384r1"). */
+        const char *curve = "P-256";
+        unsigned int mlkem_variant = 768;
         if (nid_type == NID_TYPE_SECP384R1MLKEM1024) {
-          curve = "SecP384r1";
+          curve = "P-384";
           mlkem_variant = 1024;
         }
 
-        /* Generate the key. */
-        EVP_PKEY *key = EVP_EC_gen(curve);
-        if (key == NULL) {
-          fprintf(stderr, "Failed to generate %s key.\n", curve);
+        if (!bs_append_secp_mlkem_hybrid(curve, mlkem_variant, key_exchange))
           continue;
-        }
-
-        /* Extract the public key. */
-        unsigned char *pubkey_bytes = NULL;
-        size_t pubkey_bytes_len = EVP_PKEY_get1_encoded_public_key(key, &pubkey_bytes);
-        if ((pubkey_bytes == NULL) || (pubkey_bytes_len <= 0)) {
-          EVP_PKEY_free(key); key = NULL;
-          fprintf(stderr, "Failed to get public key bytes for %s key.\n", curve);
-          continue;
-        }
-
-        bs_append_bytes(key_exchange, pubkey_bytes, pubkey_bytes_len);
-        bs_append_mlkem(mlkem_variant, key_exchange);
-
-        OPENSSL_free(pubkey_bytes); pubkey_bytes = NULL;
-        EVP_PKEY_free(key); key = NULL;
 
       } else if (nid_type == NID_TYPE_BRAINPOOL_TLS13) {
         /* Only defined for TLS v1.3. */
