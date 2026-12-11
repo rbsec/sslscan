@@ -29,6 +29,12 @@ jobs:
           CC: ${{ matrix.cc }}
       - name: test certificate names
         run: python3 docker_test/test_certificate_names.py
+      - name: test pure ML-KEM and SecP hybrid group servers
+        run: |
+          export PATH=/opt/openssl35/bin:$PATH
+          export LD_LIBRARY_PATH=/opt/openssl35/lib:/opt/openssl35/lib64:$LD_LIBRARY_PATH
+          SSLSCAN=./sslscan python3 docker_test/test_mlkem_only_groups.py
+
   build_mingw:
     runs-on: ubuntu-latest
     steps:
