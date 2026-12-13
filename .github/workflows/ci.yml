@@ -41,6 +41,9 @@ jobs:
           LD_LIBRARY_PATH=$LIB OPENSSL=/opt/openssl35/bin/openssl make -o sslscan check  # Tests the static build above, without rebuilding it.
         env:
           CC: ${{ matrix.cc }}
+      - name: make analyze (clang static analyzer)
+        if: matrix.cc == 'clang'
+        run: make analyze ANALYZE_CC=clang CPPFLAGS=-I/opt/openssl35/include
   build_mingw:
     runs-on: ubuntu-latest
     steps:
