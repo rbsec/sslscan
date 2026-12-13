@@ -102,6 +102,16 @@ There is experimental support for statically building on macOS (formerly named O
 
 # Notes
 
+## Elliptic Curves
+
+In December 2026 there have been a lot of vague announcements and speculation by various organisations about weaknesses in elliptic curve crypto, but little concrete information. Based on what's been announced and indicated so far:
+
+* P-256 (also known as secp256r1 or prime256v1) is suggested to be broken, so anything using it is now flagged in red.
+* Other pure EC crypto (such as X25519 or X448) are no longer flagged in green.
+* Pure quantum groups (ML-KEM-768 and ML-KEM-1024) are no longer flagged as yellow.
+
+All of the above may change when more details are made publicly available.
+
 ## XML Output Changes
 A potentially breaking change has been made to the XML output in version **2.0.0-beta4**. Previously, multiple `<certificate>` elements could be returned (one by default, and a second one if `--show-certificate` was used).
 
