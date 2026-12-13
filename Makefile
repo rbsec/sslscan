@@ -104,7 +104,7 @@ ifeq (,$(findstring -j,$(MAKEFLAGS)))
         endif
 endif
 
-.PHONY: all check sslscan clean realclean install uninstall static opensslpull
+.PHONY: all check analyze sslscan clean realclean install uninstall static opensslpull
 
 all: sslscan
 	@echo
@@ -188,6 +188,11 @@ fuzz:
 	$(FUZZ_CC) -std=gnu11 -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -o tests/fuzz_pqc tests/fuzz_pqc.c pqc.c
 	python3 tests/fuzz_seeds.py tests/fuzz_corpus
 	./tests/fuzz_pqc -max_len=4096 -max_total_time=$(FUZZ_SECONDS) tests/fuzz_corpus
+
+# Runs the clang static analyzer; any report fails the build.
+ANALYZE_CC ?= $(FUZZ_CC)
+analyze:
+	for f in sslscan.c pqc.c; do $(ANALYZE_CC) --analyze -Xclang -analyzer-werror $(CFLAGS) $(CPPFLAGS) $(DEFINES) -o /dev/null $$f || exit 1; done
 
 clean:
 	rm -f sslscan tests/test_pqc tests/test_json tests/test_export tests/quic_server tests/fuzz_pqc

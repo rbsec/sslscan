@@ -20,6 +20,10 @@ Changes: The following are a list of changes
 		 > Prove mlkem768nistp256-sha256 and mlkem1024nistp384-sha384 too; JSON kex_proof becomes the kex_proofs list (--ssh)
 		 > Send X25519MLKEM768 and X25519 key shares over QUIC, as browsers do (--quic)
 		 > Count OpenSSH's ssh-mldsa44-ed25519@openssh.com host key as post-quantum, and check its signature (--ssh)
+		 > Fix closing stdin after a failed connection, which could make later checks report a version or group as unsupported
+		 > Fix freeing an unset pointer in the TLS version fallback check, and leaking finite-field DH keys
+		 > Check the server certificate only once the client certificate has loaded
+		 > Add make analyze, which runs the clang static analyzer
 
 Version: 2.2.4-pqc1
 Date   : 08/12/2026

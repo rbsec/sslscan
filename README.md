@@ -144,7 +144,7 @@ The conditions are `unreachable`; and with `--pqc`, `--ssh` or `--ike` a verdict
 
 Both accept `-` for stdout, if no other output uses it, and are written when the scan ends.
 
-The policy is in `pqc.c`. `make check` runs its tests, using `python3` and the `openssl` (3.5 or later) command named by `OPENSSL`. `make fuzz` fuzzes the parsers of what servers send (TLS ServerHello, SSH KEXINIT and key exchange reply, IKEv2 response, HTTP headers) with AddressSanitizer and UBSan, for `FUZZ_SECONDS` (default 300); it needs a clang with libFuzzer, named by `FUZZ_CC`.
+The policy is in `pqc.c`. `make check` runs its tests, using `python3` and the `openssl` (3.5 or later) command named by `OPENSSL`. `make fuzz` fuzzes the parsers of what servers send (TLS ServerHello, SSH KEXINIT and key exchange reply, IKEv2 response, HTTP headers) with AddressSanitizer and UBSan, for `FUZZ_SECONDS` (default 300); it needs a clang with libFuzzer, named by `FUZZ_CC`. `make analyze` runs the clang static analyzer over `sslscan.c` and `pqc.c` and fails on any report; the clang is named by `ANALYZE_CC` (default `FUZZ_CC`).
 
 ## Building
 
