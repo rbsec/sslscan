@@ -732,8 +732,6 @@ int tcpConnect(struct sslCheckOptions *options)
         unsigned char buffer[32768];
         size_t readlen;
 
-        tlsStarted = 1;
-
         // Send RDP preamble
         send(socketDescriptor, "\x03\x00\x00\x13\x0e\xe0\x00\x00\x00\x00\x00\x01\x00\x08\x00\x03\x00\x00\x00", 19, 0);
 
@@ -2096,8 +2094,9 @@ int checkCertificateProtocol(struct sslCheckOptions *options, const SSL_METHOD *
         if ((options->clientCertsFile != 0) || (options->privateKeyFile != 0))
             status = loadCerts(options);
 
-        // Check the certificate
-        status = checkCertificate(options, sslMethod);
+        // Check the certificate, unless the client certificate couldn't be loaded
+        if (status == true)
+            status = checkCertificate(options, sslMethod);
     }
 
     // Error Creating Context Object
@@ -5433,7 +5432,8 @@ int bs_read_socket(bs *b, int s, size_t num_bytes) {
   while (bytes_read < num_bytes) {
     n = recv(s, b->buf + b->len + bytes_read, num_bytes - bytes_read, 0);
     if (n <= 0) {
-      if ((errno != 0) && (errno != ECONNRESET))
+      /* errno is only set by a failed recv(); 0 means the peer closed the connection. */
+      if ((n < 0) && (errno != 0) && (errno != ECONNRESET))
         ret = errno;
 
       b->len += bytes_read;
@@ -6619,7 +6619,8 @@ int testSupportedGroups(struct sslCheckOptions *options) {
 
         /* The value (Y) for FFDHE group must be 1 < Y < p - 1 (see RFC7919).  Furthermore, GnuTLS checks that Y ^ q mod p == 1 (see GnuTLS v3.6.11.1, lib/nettle/pk.c:291).  The easiest way to do this seems to be to actually generate real DH public keys. */
         DH *dh = DH_new_by_nid(nid);
-        if (!DH_generate_key(dh)) {
+        if (dh == NULL || !DH_generate_key(dh)) {
+          DH_free(dh);
           bs_free(&key_exchange);
           fprintf(stderr, "Failed to generate DH key for nid %d\n", nid);
           continue;
@@ -6629,6 +6630,7 @@ int testSupportedGroups(struct sslCheckOptions *options) {
         unsigned int bytes_len = key_exchange_len;
         unsigned char *bytes = calloc(bytes_len, sizeof(unsigned char));
         if (bytes == NULL) {
+          DH_free(dh);
           fprintf(stderr, "Failed to allocate buffer for key.\n");
           exit(-1);
         }
@@ -6636,7 +6638,9 @@ int testSupportedGroups(struct sslCheckOptions *options) {
         /* Export the public key to our array. */
         const BIGNUM *pub_key = NULL;
         DH_get0_key(dh, &pub_key, NULL);
-        if (!BN_bn2binpad(pub_key, bytes, bytes_len)) {
+        if (BN_bn2binpad(pub_key, bytes, bytes_len) <= 0) {
+          FREE(bytes);
+          DH_free(dh);
           bs_free(&key_exchange);
           fprintf(stderr, "Failed to get DH key for nid %d\n", nid);
           continue;
@@ -6644,7 +6648,8 @@ int testSupportedGroups(struct sslCheckOptions *options) {
 
         /* Add the bytes to our byte string. */
         bs_append_bytes(key_exchange, bytes, bytes_len);
-        FREE(bytes);  bytes_len = 0;
+        FREE(bytes);
+        DH_free(dh);
 
       } else {
         /* Use the provided value, since it must be a specific format. */
@@ -6780,7 +6785,7 @@ int testSupportedGroups(struct sslCheckOptions *options) {
         printed_header = 1;
       }
 
-      char *bits_color = RESET;
+      char *bits_color;
       char *strength;
       if (group_bit_strength < 112) {
         bits_color = COL_RED;
