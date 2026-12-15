@@ -231,6 +231,26 @@ class FleetTest(unittest.TestCase):
                 self.assertTrue(any("too long" in e for e in slow["errors"]), slow["errors"])
                 self.assertEqual(good["errors"], [])
 
+    def test_server_that_goes_away(self):
+        """During a normal scan.  Only that host fails, and the next one is still scanned."""
+        for parallel in ([], ["--parallel=2"]):
+            with self.subTest(parallel=parallel):
+                server = socket.create_server(("127.0.0.1", 0), backlog=64)
+                port = server.getsockname()[1]
+
+                def serve():
+                    for _ in range(5):
+                        server.accept()[0].close()
+                    server.close()
+                threading.Thread(target=serve, daemon=True).start()
+                (self.dir / "away").write_text(f"127.0.0.1:{port}\n127.0.0.1:{self.good}\n")
+                r = self.scan("--json", f"--targets={self.dir / 'away'}", *parallel, code=1)
+                self.assertIn("lost a connection", r.stderr)
+                away, good = json.loads(r.stdout)["results"]
+                self.assertTrue(any("not complete" in e for e in away["errors"]), away["errors"])
+                self.assertEqual(good["errors"], [])
+                self.assertTrue(good["ciphers"])
+
     def test_starttls_gets_no_web_server_config(self):
         r = self.scan("--pqc", "--rdp", "--fix", "--json", f"127.0.0.1:{self.closed}")
         host = json.loads(r.stdout)["results"][0]

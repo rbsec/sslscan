@@ -20,10 +20,12 @@ struct worker_output; /* What one job wrote. */
 
 struct worker_result {
   const char *problem; /* NULL if the job finished.  Otherwise why it didn't: it exited, crashed or could not start. */
-  int value;           /* What work() returned: 0 or 1. */
+  int value;           /* What work() returned: 0 to WORKER_VALUE_MAX. */
   time_t started;
   struct worker_output *output;
 };
+
+#define WORKER_VALUE_MAX 3
 
 struct worker_jobs {
   size_t count;

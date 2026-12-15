@@ -22,9 +22,9 @@
 
 /* How a child ends: work() returned 0 or 1, its output could not be written, or something called exit().  No other code,
    not even 0, counts as success. */
-#define EXIT_DONE 64
-#define EXIT_WRITE 66
-#define EXIT_EARLY 67
+#define EXIT_DONE 64 /* Plus the value. */
+#define EXIT_WRITE (EXIT_DONE + WORKER_VALUE_MAX + 1)
+#define EXIT_EARLY (EXIT_DONE + WORKER_VALUE_MAX + 2)
 
 #define START_TRIES 10 /* When no child can be started, and none is running that could end and make room. */
 #define START_PAUSE_MS 200
@@ -198,7 +198,7 @@ static void finish(struct pool *pool, struct slot *slot, int lost, int status) {
     fail(job, "its output could not be written to a temporary file", 0);
   else if (WEXITSTATUS(status) == EXIT_EARLY)
     fail(job, "its process exited early", 0);
-  else if (WEXITSTATUS(status) != EXIT_DONE && WEXITSTATUS(status) != EXIT_DONE + 1) {
+  else if (WEXITSTATUS(status) < EXIT_DONE || WEXITSTATUS(status) > EXIT_DONE + WORKER_VALUE_MAX) {
     char what[64];
     snprintf(what, sizeof(what), "its process exited early with code %d", WEXITSTATUS(status));
     fail(job, what, 0);
@@ -290,7 +290,7 @@ static void run_child(struct pool *pool, struct slot *slot, size_t job) {
 
   if (fflush(stdout) != 0 || ferror(stdout) || ferror(stderr) || fflush(xml) != 0 || ferror(xml) || fflush(json) != 0 || ferror(json))
     _exit(EXIT_WRITE);
-  _exit(EXIT_DONE + (value != 0)); /* Without the exit handlers of the parent. */
+  _exit(value >= 0 && value <= WORKER_VALUE_MAX ? EXIT_DONE + value : EXIT_EARLY); /* Without the exit handlers of the parent. */
 }
 
 /* Returns 0, with errno set, if the child can't be started now. */

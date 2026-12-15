@@ -62,7 +62,7 @@ static int work(void *context, size_t job, FILE *xml, FILE *json) {
     fprintf(xml, "xml %zu", job);
     for (int i = 0; i < 500; i++)
       fprintf(json, "json %zu\n", job);
-    return job % 2 != 0;
+    return job % 4;
   }
   if (strcmp(log->mode, "fail") == 0)
     switch (job) {
@@ -122,7 +122,7 @@ static void done(void *context, size_t job, const struct worker_result *result) 
     EXPECT(json != NULL && len == 500 * want_len && memcmp(json, want, want_len) == 0 && memcmp(json + len - want_len, want, want_len) == 0);
     free(json);
     EXPECT(worker_text(result->output, WORKER_JSON, 100, &len) == NULL);
-    EXPECT(result->value == (int)(job % 2));
+    EXPECT(result->value == (int)(job % 4));
     EXPECT(result->started > 0);
   }
   if (strcmp(log->mode, "fail") == 0) {

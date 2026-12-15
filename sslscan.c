@@ -420,7 +420,12 @@ int tcpConnectSocket(int socket, struct sslCheckOptions *options, char *error, i
 #define HOST_SECONDS 3600
 #endif
 static time_t connection_deadline = 0, host_deadline = 0; /* 0 if there is none. */
-static int host_timed_out = 0;
+static const char *host_unfinished = NULL; /* Why the results of this host are not complete, or NULL. */
+
+static void unfinished(const char *why) {
+  if (host_unfinished == NULL)
+    host_unfinished = why;
+}
 
 static long beforeRead(BIO *bio, int operation, const char *data, size_t len, int argi, long argl, int ret, size_t *processed) {
   (void)data; (void)len; (void)argi; (void)argl; (void)processed;
@@ -451,7 +456,7 @@ int tcpConnect(struct sslCheckOptions *options)
 {
     if (host_deadline != 0 && time(NULL) > host_deadline)
     {
-        host_timed_out = 1;
+        unfinished("took too long");
         return 0;
     }
 
@@ -1199,9 +1204,8 @@ int testCompression(struct sslCheckOptions *options, const SSL_METHOD *sslMethod
     }
     else
     {
-        // Could not connect
-        printf_error("Could not connect.");
-        exit(1);
+        unfinished("lost a connection");
+        return false;
     }
 
     return status;
@@ -1365,9 +1369,8 @@ int testFallback(struct sslCheckOptions *options,  const SSL_METHOD *sslMethod)
     }
     else
     {
-        // Could not connect
-        printf_error("Could not connect.");
-        exit(1);
+        unfinished("lost a connection");
+        return false;
     }
 
     // Call function again with downgraded protocol
@@ -1532,11 +1535,9 @@ int testRenegotiation(struct sslCheckOptions *options, const SSL_METHOD *sslMeth
     }
     else
     {
-        // Could not connect
-        printf_error("Could not connect.");
-        renOut->supported = false;
+        unfinished("lost a connection");
         freeRenegotiationOutput( renOut );
-        exit(1);
+        return false;
     }
     outputRenegotiation(options, renOut);
     freeRenegotiationOutput( renOut );
@@ -1593,7 +1594,9 @@ int testHeartbleed(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
         }
         if (send(socketDescriptor, hello, sizeof(hello), 0) <= 0) {
             printf_error("send() failed: %s", strerror(errno));
-            exit(1);
+            unfinished("lost a connection");
+            close(socketDescriptor);
+            return status;
         }
 
         // Send the heartbeat
@@ -1616,13 +1619,21 @@ int testHeartbleed(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
         }
         if (send(socketDescriptor, hb, sizeof(hb), 0) <= 0) {
             printf_error("send() failed: %s", strerror(errno));
-            exit(1);
+            unfinished("lost a connection");
+            close(socketDescriptor);
+            return status;
         }
 
         char hbbuf[65536];
 
         while(1)
         {
+            if (time(NULL) > connection_deadline)
+            {
+                unfinished("took too long");
+                close(socketDescriptor);
+                return status;
+            }
             memset(hbbuf, 0, sizeof(hbbuf));
 
             // Read 5 byte header
@@ -1675,10 +1686,7 @@ int testHeartbleed(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
     }
     else
     {
-        // Could not connect
-        printf_error("Could not connect.");
-        printf("dying");
-        exit(1);
+        unfinished("lost a connection");
     }
 
     return status;
@@ -4212,7 +4220,7 @@ static void scanTarget(struct sslCheckOptions *options) {
   freeCiphers(options);
   for (size_t i = 0; i < sizeof(missing_ciphersuites) / sizeof(*missing_ciphersuites); i++)
     missing_ciphersuites[i].accepted_tls_versions = 0;
-  host_timed_out = 0;
+  host_unfinished = NULL;
   host_deadline = time(NULL) + HOST_SECONDS + options->sleep; /* --sleep is in milliseconds, and a scan makes less than 1000 connections. */
 
   jsonNewHost(options, time(NULL));
@@ -4227,11 +4235,11 @@ static void scanTarget(struct sslCheckOptions *options) {
   } else if (options->gate != NULL && (options->gate->unreachable || (options->gate->verdicts & (1u << PQC_INCONCLUSIVE))))
     gateFailed(options, "could not connect");
 
-  if (host_timed_out) {
+  if (host_unfinished != NULL) {
     scans_failed++;
-    printf_error("The scan of %s:%d took too long, so its results are not complete.", options->host, options->port);
+    printf_error("The scan of %s:%d %s, so its results are not complete.", options->host, options->port, host_unfinished);
     if (xml_to_stdout)
-      fprintf(stderr, "ERROR: The scan of %s:%d took too long, so its results are not complete.\n", options->host, options->port);
+      fprintf(stderr, "ERROR: The scan of %s:%d %s, so its results are not complete.\n", options->host, options->port, host_unfinished);
     if (options->gate != NULL)
       gateFailed(options, "the scan did not finish");
   }
@@ -4296,7 +4304,8 @@ static int parallelNeeded(void *context, size_t job) {
   return scan->targets->items[job].problem == NULL;
 }
 
-/* Scans one host, in its own process.  Returns whether it met a --fail-on condition. */
+/* Scans one host, in its own process.  Returns what the parent must know. */
+enum { PARALLEL_GATE = 1, PARALLEL_UNFINISHED = 2 };
 static int parallelScanHost(void *context, size_t job, FILE *xml, FILE *json) {
   const struct parallelScan *scan = context;
   struct sslCheckOptions *options = scan->options;
@@ -4306,11 +4315,9 @@ static int parallelScanHost(void *context, size_t job, FILE *xml, FILE *json) {
   options->gate_failed = false;
   setTarget(options, &scan->targets->items[job]);
   scanTarget(options);
-  if (host_timed_out)
-    raise(SIGALRM); /* As when it runs into the limit below.  What it found so far is not complete. */
   if (options->json != NULL)
     json_write(json, options->json, 0);
-  return options->gate_failed;
+  return (options->gate_failed ? PARALLEL_GATE : 0) | (host_unfinished != NULL ? PARALLEL_UNFINISHED : 0);
 }
 
 /* Adds the results of a host to the output.  This is called in the order of the targets. */
@@ -4357,8 +4364,11 @@ static void parallelHostDone(void *context, size_t job, const struct worker_resu
   } else {
     if (options->xmlOutput != NULL && !worker_copy(result->output, WORKER_XML, options->xmlOutput))
       output_failed = 1;
-    if (result->value)
-      options->gate_failed = true; /* Its process said why. */
+    /* Its process said why. */
+    if (result->value & PARALLEL_GATE)
+      options->gate_failed = true;
+    if (result->value & PARALLEL_UNFINISHED)
+      scans_failed++;
   }
   jsonWriteHost(options);
   printf("\n\n");
@@ -5488,7 +5498,8 @@ int runSSLv2Test(struct sslCheckOptions *options) {
   /* Send the SSLv2 Client Hello packet. */
   if (send(s, sslv2_client_hello, sizeof(sslv2_client_hello), 0) <= 0) {
     printf_error("send() failed: %s", strerror(errno));
-    exit(1);
+    unfinished("lost a connection");
+    goto done;
   }
 
   /* Read a small amount of the response. */
@@ -5631,7 +5642,8 @@ int runSSLv3Test(struct sslCheckOptions *options) {
   /* Send the SSLv3 Client Hello packet. */
   if (send(s, sslv3_client_hello_1, sizeof(sslv3_client_hello_1), 0) <= 0) {
     printf_error("send() failed: %s", strerror(errno));
-    exit(1);
+    unfinished("lost a connection");
+    goto done;
   }
 
   timestamp = htonl(time(NULL)); /* Current time stamp. */
@@ -5642,12 +5654,14 @@ int runSSLv3Test(struct sslCheckOptions *options) {
 
   if (send(s, timestamp_bytes, sizeof(timestamp_bytes), 0) <= 0) {
     printf_error("send() failed: %s", strerror(errno));
-    exit(1);
+    unfinished("lost a connection");
+    goto done;
   }
 
   if (send(s, sslv3_client_hello_2, sizeof(sslv3_client_hello_2), 0) <= 0) {
     printf_error("send() failed: %s", strerror(errno));
-    exit(1);
+    unfinished("lost a connection");
+    goto done;
   }
 
   /* Read a small amount of the response. */
