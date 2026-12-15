@@ -1,6 +1,13 @@
 Changelog
 =========
 
+Version: 2.2.4-pqc5
+Date   : 15/12/2026
+Author : jmamblat <jmamblat@icloud.com>
+Changes: The following are a list of changes
+		 > Sign the macOS binaries with a Developer ID, and have Apple notarize them
+		 > Say in SECURITY.md how to report a vulnerability privately
+
 Version: 2.2.4-pqc4
 Date   : 15/12/2026
 Author : jmamblat <jmamblat@icloud.com>
