@@ -164,37 +164,40 @@ jobs:
           fi
           otool -l sslscan | grep -E 'minos 11\.0$'
           codesign --verify --strict sslscan
-      - name: pack what the next job needs
+      - name: collect what the next jobs need
         run: |
           mkdir build
           cp sslscan build/sslscan
-          cp openssl/apps/openssl build/openssl
           cp openssl/LICENSE.txt build/OpenSSL.txt
           cp zlib/LICENSE build/zlib.txt
-          tar -cf build.tar build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-macos-${{ matrix.arch }}
-          path: build.tar
+          path: build/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-openssl-${{ matrix.arch }} # Only for the smoke test.
+          path: openssl/apps/openssl
           if-no-files-found: error
 
-  # Apart from the build, so that nothing that runs there can reach the signing keys.  tools/setup_macos_signing.sh
-  # stores the keys and sets MACOS_SIGNING; until then, and in a dry run of another branch, the signature is ad hoc.
-  macos-package:
+  # The only job that can reach the signing keys.  It never runs anything that was built, and keeps it out of the
+  # checkout.  tools/setup_macos_signing.sh stores the keys and sets MACOS_SIGNING; until then, and in a dry run of
+  # another branch, the signature stays ad hoc.
+  macos-sign:
     needs: [prepare, macos]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: x64, runner: macos-26-intel }
-          - { arch: arm64, runner: macos-26 }
-    runs-on: ${{ matrix.runner }}
+        arch: [x64, arm64]
+    runs-on: macos-26
     timeout-minutes: 60
     environment: ${{ vars.MACOS_SIGNING == 'true' && (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'macos-signing' || '' }}
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       ARCH: ${{ matrix.arch }}
       SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.commit-time }}
+      BUILD: ${{ github.workspace }}/../build-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -202,7 +205,16 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build-macos-${{ matrix.arch }}
-      - run: tar -xf build.tar
+          path: ${{ env.BUILD }}
+      - name: check the files
+        run: |
+          for file in sslscan OpenSSL.txt zlib.txt; do
+            if [ ! -f "$BUILD/$file" ] || [ -L "$BUILD/$file" ]; then
+              echo "::error::$file is missing, or not a regular file."
+              exit 1
+            fi
+          done
+          chmod 755 "$BUILD/sslscan" # An artifact doesn't keep this.
       - name: sign and notarize
         if: vars.MACOS_SIGNING == 'true' && (github.ref_type == 'tag' || github.ref == 'refs/heads/master')
         env:
@@ -211,24 +223,52 @@ jobs:
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
-        run: tools/sign_macos.sh build/sslscan
+        run: tools/sign_macos.sh "$BUILD/sslscan"
       - name: package
         run: |
-          python3 tools/package_release.py "$VERSION" "macos-$ARCH" build/sslscan dist \
-            OpenSSL=build/OpenSSL.txt zlib=build/zlib.txt
-          mkdir unpacked
-          tar -xzf "dist/sslscan-pqc-$VERSION-macos-$ARCH.tar.gz" -C unpacked --strip-components=1
-          codesign --verify --strict unpacked/sslscan
-          codesign --display --verbose=2 unpacked/sslscan
-      - name: smoke test
-        run: |
-          python3 tests/smoke_release.py --openssl build/openssl --version "$VERSION" --ipv6 \
-            --install-ca "sudo sh -c 'cat {ca} >> /etc/ssl/cert.pem'" unpacked/sslscan
+          codesign --verify --strict "$BUILD/sslscan"
+          codesign --display --verbose=2 "$BUILD/sslscan"
+          python3 tools/package_release.py "$VERSION" "macos-$ARCH" "$BUILD/sslscan" dist \
+            OpenSSL="$BUILD/OpenSSL.txt" zlib="$BUILD/zlib.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: archive-macos-${{ matrix.arch }}
           path: dist/
           if-no-files-found: error
+
+  macos-test:
+    needs: [prepare, macos-sign]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: macos-26-intel }
+          - { arch: arm64, runner: macos-26 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archive-macos-${{ matrix.arch }}
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-openssl-${{ matrix.arch }}
+          path: tool
+      - name: smoke test
+        run: |
+          mkdir unpacked
+          tar -xzf "dist/sslscan-pqc-$VERSION-macos-$ARCH.tar.gz" -C unpacked --strip-components=1
+          codesign --verify --strict unpacked/sslscan
+          chmod 755 tool/openssl
+          python3 tests/smoke_release.py --openssl tool/openssl --version "$VERSION" --ipv6 \
+            --install-ca "sudo sh -c 'cat {ca} >> /etc/ssl/cert.pem'" unpacked/sslscan
 
   windows-build:
     needs: prepare
@@ -301,7 +341,7 @@ jobs:
 
   # Everything that a release needs, also in a dry run.
   collect:
-    needs: [prepare, linux, macos-package, windows-test]
+    needs: [prepare, linux, macos-test, windows-test]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     env:

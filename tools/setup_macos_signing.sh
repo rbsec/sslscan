@@ -98,6 +98,8 @@ for policy in "branch master" "tag 2.*-pqc*"; do
   grep -qxF "$policy" <<< "$policies" || gh api "repos/$repo/environments/$environment/deployment-branch-policies" \
     -f "type=${policy%% *}" -f "name=${policy#* }" > /dev/null
 done
+others=$(grep -vxF -e "branch master" -e "tag 2.*-pqc*" <<< "$policies" || true)
+[ -z "$others" ] || fail "the environment $environment also allows: $others.  Remove that in the settings of the repository."
 secret() { gh secret set "$1" --repo "$repo" --env "$environment"; }
 base64 -i "$dir/certificate.p12" | tr -d '\n' | secret MACOS_CERTIFICATE
 secret MACOS_CERTIFICATE_PASSWORD < "$dir/password"
