@@ -351,7 +351,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$(gh api "repos/$GH_REPO/commits/tags/$VERSION" --jq .sha)" != "$GITHUB_SHA" ]; then
+          if [ "$(gh api "repos/$GH_REPO/commits/refs/tags/$VERSION" --jq .sha)" != "$GITHUB_SHA" ]; then
             echo "::error::The tag $VERSION was moved after this run started."
             exit 1
           fi
