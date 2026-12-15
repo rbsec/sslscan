@@ -233,8 +233,10 @@ struct pqc_server_hello {
 /* The key exchanges whose completion sslscan checks: the three of RFC 10042. */
 #define PQC_SSH_PROVED_KEX 3
 extern const char *const pqc_ssh_proved_kex[PQC_SSH_PROVED_KEX];
-/* The post-quantum host key whose signature sslscan checks (OpenSSH 10.4 and later, experimental). */
-#define PQC_SSH_PROVED_HOST_KEY "ssh-mldsa44-ed25519@openssh.com"
+/* The post-quantum host key whose signature sslscan checks: its name since OpenSSH 10.6, and the one that 10.4 and 10.5
+   used while it was experimental.  The key and signature formats are the same. */
+#define PQC_SSH_PROVED_HOST_KEY "ssh-mldsa44-ed25519"
+#define PQC_SSH_PROVED_HOST_KEY_OLD "ssh-mldsa44-ed25519@openssh.com"
 
 struct pqc_ssh {
   char banner[256];       /* Made safe to print. */
@@ -247,7 +249,7 @@ struct pqc_ssh {
     char host_key[64];      /* The host key algorithm that signed it. */
     char error[128];        /* Why it failed. */
   } proofs[PQC_SSH_PROVED_KEX]; /* In the order of pqc_ssh_proved_kex. */
-  struct pqc_ssh_proof_result host_key_proof; /* For PQC_SSH_PROVED_HOST_KEY; its host_key is that name once proven. */
+  struct pqc_ssh_proof_result host_key_proof; /* For pqc_ssh_proved_host_key(host_keys); its host_key is that name once proven. */
 };
 
 /* Whether a complete key exchange was signed by the server's host key. */
@@ -326,6 +328,7 @@ int pqc_ssh_parse_kexinit(const unsigned char *payload, size_t len, struct pqc_s
 void pqc_ssh_assess(const struct pqc_ssh *ssh, struct pqc_report *report);
 int pqc_ssh_get_string(const unsigned char *p, size_t len, size_t *pos, const unsigned char **out, size_t *out_len);
 int pqc_ssh_parse_kex_reply(const unsigned char *payload, size_t len, struct pqc_ssh_kex_reply *out);
+const char *pqc_ssh_proved_host_key(const char *host_keys);
 const char *pqc_ssh_kex_kind_id(const char *name);
 const char *pqc_ssh_host_key_kind_id(const char *name);
 int pqc_finding_id_known(const char *id);

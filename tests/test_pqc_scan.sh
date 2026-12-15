@@ -390,10 +390,10 @@ fi
 # The ML-DSA-44 and Ed25519 composite host key (OpenSSH 10.4 and later): its signature over a complete key exchange,
 # with or without a classical host key next to it, and with either half of the signature changed by a proxy.
 if python3 -c 'from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem; mldsa.MLDSA44PrivateKey.generate().sign(b"m", b"c")' 2>/dev/null; then
-  for case in "both - proven" "pq - proven" "both mldsa failed" "both ed25519 failed"; do
+  for case in "both - proven" "pq - proven" "both mldsa failed" "both ed25519 failed" "both - proven @openssh.com" "both mldsa failed @openssh.com"; do
     set -- $case
-    keys=ssh-mldsa44-ed25519@openssh.com; [ "$1" = both ] && keys="$keys,ssh-ed25519"
-    NAME="SSH, ML-DSA host key $3 ($1, $2)"
+    pq="ssh-mldsa44-ed25519${4:-}"; keys=$pq; [ "$1" = both ] && keys="$keys,ssh-ed25519"
+    NAME="SSH, ML-DSA host key $3 ($1, $2, $pq)"
     PORT=$((PORT + 2))
     python3 tests/ssh_server.py "$((PORT - 1))" "SSH-2.0-test" "mlkem768x25519-sha256,curve25519-sha256" "$keys" kex & SERVER=$!
     target=$((PORT - 1))
@@ -401,11 +401,11 @@ if python3 -c 'from cryptography.hazmat.primitives.asymmetric import mldsa, mlke
     for _ in $(seq 50); do python3 -c "import socket; socket.create_connection(('127.0.0.1', $target), 1)" 2>/dev/null && break; sleep 0.1; done
     run "$DIR/none" --ssh "127.0.0.1:$target"
     if [ "$3" = proven ]; then
-      expect '<ssh-host-key-proof host-key="ssh-mldsa44-ed25519@openssh.com" result="proven" />' '<ssh-host-key name="ssh-mldsa44-ed25519@openssh.com" kind="pq" />' \
+      expect '<ssh-host-key-proof host-key="'"$pq"'" result="proven" />' '<ssh-host-key name="'"$pq"'" kind="pq" />' \
         'id="ssh-pq-host-key" severity="pass"' '<ssh verdict="post-quantum"'
       refuse 'id="ssh-pq-host-key-unproven"'
     else
-      expect '<ssh-host-key-proof host-key="ssh-mldsa44-ed25519@openssh.com" result="failed" error="the host key'"'"'s signature doesn'"'"'t match the exchange" />' \
+      expect '<ssh-host-key-proof host-key="'"$pq"'" result="failed" error="the host key'"'"'s signature doesn'"'"'t match the exchange" />' \
         'id="ssh-pq-host-key-unproven" severity="fail"' 'id="ssh-pq-host-key" severity="info"' '<ssh verdict="key-exchange-ready"'
     fi
     kill $SERVER $EXTRA 2>/dev/null; wait $SERVER $EXTRA 2>/dev/null; SERVER=; EXTRA=
@@ -471,15 +471,16 @@ if [ -n "$SSHD" ] && command -v ssh-keygen >/dev/null; then
     done
   fi
 
-  # ssh-mldsa44-ed25519@openssh.com host keys (OpenSSH 10.4 and later, off by default).
+  # ML-DSA host keys (OpenSSH 10.4 and later; since 10.6 without @openssh.com).
   if ssh-keygen -q -t mldsa44-ed25519 -N '' -f "$DIR/ssh_host_mldsa" 2>/dev/null; then
-    NAME="real sshd, ssh-mldsa44-ed25519@openssh.com host key"
+    pq=$(cut -d" " -f1 "$DIR/ssh_host_mldsa.pub")
+    NAME="real sshd, $pq host key"
     PORT=$((PORT + 1))
     "$SSHD" -D -e -f /dev/null -p "$PORT" -h "$DIR/ssh_host_mldsa" -h "$DIR/ssh_host_key" -o PidFile=none -o ListenAddress=127.0.0.1 \
-      -o HostKeyAlgorithms=ssh-mldsa44-ed25519@openssh.com,ssh-ed25519 2>"$DIR/sshd.log" & SERVER=$!
+      -o HostKeyAlgorithms="$pq",ssh-ed25519 2>"$DIR/sshd.log" & SERVER=$!
     for _ in $(seq 50); do python3 -c "import socket; socket.create_connection(('127.0.0.1', $PORT), 1)" 2>/dev/null && break; sleep 0.1; done
     run "$DIR/none" --ssh "127.0.0.1:$PORT"
-    expect '<ssh-host-key-proof host-key="ssh-mldsa44-ed25519@openssh.com" result="proven" />' 'id="ssh-pq-host-key" severity="pass"' '<ssh verdict="post-quantum"'
+    expect '<ssh-host-key-proof host-key="'"$pq"'" result="proven" />' 'id="ssh-pq-host-key" severity="pass"' '<ssh verdict="post-quantum"'
     kill $SERVER 2>/dev/null; wait $SERVER 2>/dev/null; SERVER=
   fi
 

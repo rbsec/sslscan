@@ -194,7 +194,7 @@ With \fB\-\-pqc\fR, also make a browser-like HTTP/3 (QUIC) offer over UDP to the
 .TP
 .B \-\-ssh
 .br
-Assess an SSH server's post-quantum readiness instead of TLS, from the key exchange methods and host key types it offers before login. Each RFC 10042 method it offers (mlkem768x25519-sha256, mlkem768nistp256-sha256, mlkem1024nistp384-sha384) is run up to the server's signed reply, and the signature is checked, as is a key exchange signed by an ssh-mldsa44-ed25519@openssh.com host key if one is offered; it never logs in. The default port is 22. In a \fB\-\-targets\fR file, a line ssh://host[:port] does this for one host.
+Assess an SSH server's post-quantum readiness instead of TLS, from the key exchange methods and host key types it offers before login. Each RFC 10042 method it offers (mlkem768x25519-sha256, mlkem768nistp256-sha256, mlkem1024nistp384-sha384) is run up to the server's signed reply, and the signature is checked, as is a key exchange signed by an ssh-mldsa44-ed25519 host key if one is offered; it never logs in. The default port is 22. In a \fB\-\-targets\fR file, a line ssh://host[:port] does this for one host.
 .TP
 .B \-\-ike
 .br

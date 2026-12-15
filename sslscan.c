@@ -8633,7 +8633,7 @@ static BIGNUM *sshBignum(const unsigned char *p, size_t len) {
   return len > 0 && (p[0] & 0x80) ? NULL : BN_bin2bn(p, (int)len, NULL);
 }
 
-/* ssh-mldsa44-ed25519@openssh.com (draft-miller-sshm-mldsa44-ed25519-composite-sigs): ML-DSA-44 with the label as
+/* ssh-mldsa44-ed25519 (draft-miller-sshm-mldsa44-ed25519-composite-sigs): ML-DSA-44 with the label as
    its context, and Ed25519, each over M' = Prefix || Label || len(ctx) || ctx || SHA512(M), with an empty ctx.  Both
    must verify. */
 #define SSH_MLDSA44_PK 1312
@@ -8720,7 +8720,7 @@ static int sshVerifySignature(const char *alg, const unsigned char *ks, size_t k
         sig_len = (size_t)der_len;
       }
     }
-  } else if (strcmp(alg, "ssh-mldsa44-ed25519@openssh.com") == 0) {
+  } else if (strcmp(alg, PQC_SSH_PROVED_HOST_KEY) == 0 || strcmp(alg, PQC_SSH_PROVED_HOST_KEY_OLD) == 0) {
     int composite = TYPE_IS(alg) && pqc_ssh_get_string(ks, ks_len, &pos, &a, &a_len) && pos == ks_len &&
                     sshVerifyMldsa44Ed25519(a, a_len, sig, sig_len, h, h_len);
     ERR_clear_error();
@@ -8809,7 +8809,7 @@ static int sshProveKex(struct sslCheckOptions *options, const char *name, const 
   /* Classical host keys first, so that a key exchange is judged on its own; the post-quantum one is used only when
      the server has nothing else. */
   static const char *const host_keys[] = {"ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "rsa-sha2-512", "rsa-sha2-256",
-                                          PQC_SSH_PROVED_HOST_KEY};
+                                          PQC_SSH_PROVED_HOST_KEY, PQC_SSH_PROVED_HOST_KEY_OLD};
   static const char hello[] = "SSH-2.0-sslscan";
   const struct sshKex *kex = NULL;
   const char *alg = NULL, *fail = "the connection ended before the server's reply";
@@ -9010,7 +9010,8 @@ static void sshProve(struct sslCheckOptions *options, struct pqc_ssh *ssh) {
   /* The post-quantum host key: a complete key exchange signed by it.  It only fails if the same key exchange completes
      with a classical host key. */
   struct pqc_ssh_proof_result *hk = &ssh->host_key_proof;
-  if (!sshListHas(ssh->host_keys, PQC_SSH_PROVED_HOST_KEY))
+  const char *pq_key = pqc_ssh_proved_host_key(ssh->host_keys);
+  if (pq_key == NULL)
     return;
   const char *known = NULL; /* A key exchange known to complete, with the host key it used. */
   const char *known_key = NULL;
@@ -9034,15 +9035,15 @@ static void sshProve(struct sslCheckOptions *options, struct pqc_ssh *ssh) {
     hk->result = PQC_SSH_PROOF_UNVERIFIED;
     return;
   }
-  if (strcmp(known_key, PQC_SSH_PROVED_HOST_KEY) == 0) { /* The server only has this host key, and it already signed. */
+  if (strcmp(known_key, pq_key) == 0) { /* The server only has this host key, and it already signed. */
     hk->result = PQC_SSH_PROOF_PROVEN;
-    snprintf(hk->host_key, sizeof(hk->host_key), "%s", PQC_SSH_PROVED_HOST_KEY);
+    snprintf(hk->host_key, sizeof(hk->host_key), "%s", pq_key);
     return;
   }
-  int r = sshProveKex(options, known, PQC_SSH_PROVED_HOST_KEY, ssh->host_keys, hk->host_key, sizeof(hk->host_key), why, sizeof(why));
+  int r = sshProveKex(options, known, pq_key, ssh->host_keys, hk->host_key, sizeof(hk->host_key), why, sizeof(why));
   if (r == 0) {
     SLEEPMS(250);
-    r = sshProveKex(options, known, PQC_SSH_PROVED_HOST_KEY, ssh->host_keys, hk->host_key, sizeof(hk->host_key), why, sizeof(why));
+    r = sshProveKex(options, known, pq_key, ssh->host_keys, hk->host_key, sizeof(hk->host_key), why, sizeof(why));
   }
   if (r == 1)
     hk->result = PQC_SSH_PROOF_PROVEN;
@@ -9143,14 +9144,15 @@ int testSSH(struct sslCheckOptions *options) {
     }
   }
   sshPrintList(options, json, "Host keys", "host_keys", "ssh-host-key", ssh->host_keys, pqc_ssh_host_key_kind_id);
-  if (sshListHas(ssh->host_keys, PQC_SSH_PROVED_HOST_KEY)) {
+  const char *pq_key = pqc_ssh_proved_host_key(ssh->host_keys);
+  if (pq_key != NULL) {
     static const char *const results[] = {"untested", "proven", "failed", "unverified"};
     const struct pqc_ssh_proof_result *hk = &ssh->host_key_proof;
     struct json *proof = json_add_object(json, "host_key_proof");
-    json_add_string(proof, "host_key", PQC_SSH_PROVED_HOST_KEY);
+    json_add_string(proof, "host_key", pq_key);
     json_add_string(proof, "result", results[hk->result]);
     json_add_string(proof, "error", hk->error[0] ? hk->error : NULL);
-    printf_xml("   <ssh-host-key-proof host-key=\"%s\" result=\"%s\"", PQC_SSH_PROVED_HOST_KEY, results[hk->result]);
+    printf_xml("   <ssh-host-key-proof host-key=\"%s\" result=\"%s\"", pq_key, results[hk->result]);
     if (hk->error[0] && options->xmlOutput) {
       fprintf(options->xmlOutput, " error=\"");
       pqcXmlText(options->xmlOutput, hk->error);
@@ -9158,11 +9160,11 @@ int testSSH(struct sslCheckOptions *options) {
     }
     printf_xml(" />\n");
     if (hk->result == PQC_SSH_PROOF_PROVEN) {
-      printf("  %s%s%s signed a complete key exchange\n", COL_GREEN, PQC_SSH_PROVED_HOST_KEY, RESET);
+      printf("  %s%s%s signed a complete key exchange\n", COL_GREEN, pq_key, RESET);
     } else if (hk->result == PQC_SSH_PROOF_FAILED) {
-      printf("  %s%s%s is offered, but its signature doesn't verify: %s\n", COL_RED, PQC_SSH_PROVED_HOST_KEY, RESET, hk->error);
+      printf("  %s%s%s is offered, but its signature doesn't verify: %s\n", COL_RED, pq_key, RESET, hk->error);
     } else {
-      printf("  %s could not be tested with a complete key exchange\n", PQC_SSH_PROVED_HOST_KEY);
+      printf("  %s could not be tested with a complete key exchange\n", pq_key);
     }
   }
   sshPrintList(options, json, "Ciphers", "ciphers", "ssh-cipher", ssh->ciphers, NULL);

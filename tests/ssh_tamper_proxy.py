@@ -9,7 +9,7 @@ the ML-KEM ciphertext in the server's SSH_MSG_KEX_ECDH_REPLY.  The client then d
 server's signature doesn't match it: like a server that offers ML-KEM but can't complete the exchange.  Classical
 exchanges pass unchanged.
 
-With mldsa or ed25519, it instead changes one byte of that half of an ssh-mldsa44-ed25519@openssh.com signature, in
+With mldsa or ed25519, it instead changes one byte of that half of an ssh-mldsa44-ed25519 signature, in
 any key exchange, and leaves other host keys alone.  Only works before encryption starts, which is all the scanner needs.
 """
 import socket
@@ -71,7 +71,7 @@ def tamper_signature(unit, half):
     unit = bytearray(unit)
     pos = 6  # Past the packet length, padding length and message number.
     host_key = bytes(unit[pos + 4:pos + 4 + struct.unpack(">I", unit[pos:pos + 4])[0]])
-    if not host_key[4:].startswith(b"ssh-mldsa44-ed25519@openssh.com"):
+    if not host_key[4:].startswith(b"ssh-mldsa44-ed25519"):
         return bytes(unit)
     for _ in range(2):  # K_S, then Q_S.
         pos += 4 + struct.unpack(">I", unit[pos:pos + 4])[0]

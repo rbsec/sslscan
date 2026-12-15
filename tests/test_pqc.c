@@ -1310,6 +1310,20 @@ static void test_ssh_host_key_proof(void) {
   strcpy(ssh.host_keys, "ssh-mldsa44-ed25519@openssh.com");
   pqc_ssh_assess(&ssh, &rep);
   CHECK(severity(&rep, "ssh-pq-host-key") == PQC_WARN && find(&rep, "ssh-pq-host-key-unproven") == NULL);
+  /* Both names are the same key, so a result for one can't be hidden behind the other. */
+  strcpy(ssh.host_keys, "ssh-mldsa44-ed25519@openssh.com,ssh-mldsa44-ed25519");
+  CHECK(strcmp(pqc_ssh_proved_host_key(ssh.host_keys), "ssh-mldsa44-ed25519") == 0);
+  pqc_ssh_assess(&ssh, &rep);
+  CHECK(severity(&rep, "ssh-pq-host-key") == PQC_WARN);
+  ssh.host_key_proof.result = PQC_SSH_PROOF_FAILED;
+  pqc_ssh_assess(&ssh, &rep);
+  CHECK(severity(&rep, "ssh-pq-host-key-unproven") == PQC_FAIL && severity(&rep, "ssh-pq-host-key") == PQC_INFO && rep.verdict == PQC_KEX_READY);
+  strcpy(ssh.host_keys, "ssh-mldsa44-ed25519,ssh-ed25519");
+  pqc_ssh_assess(&ssh, &rep);
+  CHECK(severity(&rep, "ssh-pq-host-key-unproven") == PQC_FAIL && rep.verdict == PQC_KEX_READY);
+  CHECK(pqc_ssh_proved_host_key("ssh-ed25519,ssh-mldsa44-ed25519-cert") == NULL);
+  CHECK(strcmp(pqc_ssh_host_key_kind_id("ssh-mldsa44-ed25519-cert"), "classical") == 0);
+  strcpy(ssh.host_keys, "ssh-mldsa44-ed25519@openssh.com");
   ssh.host_key_proof.result = PQC_SSH_PROOF_UNTESTED; /* Not tried: reported as before. */
   pqc_ssh_assess(&ssh, &rep);
   CHECK(severity(&rep, "ssh-pq-host-key") == PQC_PASS);

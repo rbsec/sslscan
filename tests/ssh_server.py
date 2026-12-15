@@ -5,7 +5,7 @@ In the normal modes it can't do key exchange, so it hangs up once the client sen
 Usage: ssh_server.py <port> <banner> <kex list> <host key list> [mode]
 Modes: normal (default), preamble (text lines before the banner), no-kexinit, huge-packet, ssh1.
 Key exchange modes, up to the server's signed SSH_MSG_KEX_ECDH_REPLY, with the host key the client chooses from the
-list (ssh-ed25519 or ssh-mldsa44-ed25519@openssh.com): kex (the RFC 10042
+list (ssh-ed25519, or ssh-mldsa44-ed25519 with or without @openssh.com): kex (the RFC 10042
 hybrids, curve25519-sha256 and ecdh-sha2-nistp256/384), kex-compressed (NIST curve points sent compressed), and kex-bad
 (a hybrid signs an exchange hash made with the wrong shared secret, like a server whose ML-KEM is broken).
 Serves connections until it is killed.  Listens on 127.0.0.1 only.
@@ -101,7 +101,7 @@ def first_name(payload, index=0):
     return payload[pos + 4:pos + 4 + n].decode("ascii").split(",")[0]
 
 
-COMPOSITE = "ssh-mldsa44-ed25519@openssh.com"
+COMPOSITE = ("ssh-mldsa44-ed25519", "ssh-mldsa44-ed25519@openssh.com")  # Since OpenSSH 10.6, and before.
 
 
 def host_key_and_signer(name):
@@ -112,7 +112,7 @@ def host_key_and_signer(name):
 
     raw = (serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     ed = ed25519.Ed25519PrivateKey.generate()
-    if name != COMPOSITE:
+    if name not in COMPOSITE:
         return string(b"ssh-ed25519") + string(ed.public_key().public_bytes(*raw)), lambda h: string(b"ssh-ed25519") + string(ed.sign(h))
     ml = mldsa.MLDSA44PrivateKey.generate()
     label = b"COMPSIG-MLDSA44-Ed25519-SHA512"
@@ -121,9 +121,9 @@ def host_key_and_signer(name):
         digest = hashes.Hash(hashes.SHA512())
         digest.update(h)
         m = b"CompositeAlgorithmSignatures2025" + label + b"\x00" + digest.finalize()
-        return string(COMPOSITE.encode()) + string(ml.sign(m, label) + ed.sign(m))
+        return string(name.encode()) + string(ml.sign(m, label) + ed.sign(m))
 
-    return string(COMPOSITE.encode()) + string(ml.public_key().public_bytes_raw() + ed.public_key().public_bytes(*raw)), sign
+    return string(name.encode()) + string(ml.public_key().public_bytes_raw() + ed.public_key().public_bytes(*raw)), sign
 
 
 def key_exchange(conn, reader, banner, kex, host_keys, mode):
