@@ -153,6 +153,8 @@ class Smoke:
                 check(result["errors"] == [], "finds the system's CA certificates", result["errors"])
             check(not self.trusted(result), "does not trust an unknown CA", result["pqc"])
 
+            self.check_fleet(port)
+
             env = {"SSL_CERT_FILE": str(self.tmp / "ca.crt"), "OPENSSL_CONF": str(self.tmp / "hostile.cnf")}
             result = self.scan("SSL_CERT_FILE", *target, env=env)
             check(self.trusted(result), "SSL_CERT_FILE is used, and OPENSSL_CONF is not", result["pqc"])
@@ -172,6 +174,20 @@ class Smoke:
         finally:
             server.kill()
             server.wait()
+
+    def check_fleet(self, port):
+        """Several hosts, at the same time where that works, also in an image without any directory to write to."""
+        hosts, earlier = self.tmp / "hosts.txt", self.tmp / "earlier.json"
+        hosts.write_text(f"localhost:{port}\n127.0.0.1:{port}\nlocalhost:{port}")
+        hosts.chmod(0o644)
+        parallel = [] if os.name == "nt" else ["--parallel=3"]
+        self.scan("--targets", "-4", f"--targets={hosts}")
+        done = self.run("--pqc", "--json", "--fix", "-4", f"--targets={hosts}", *parallel)
+        check(done.returncode == 0 and json.loads(done.stdout)["summary"]["verdicts"]["key-exchange-ready"] == 3, "summary of 3 hosts " + " ".join(parallel), done)
+        earlier.write_text(done.stdout, encoding="utf-8")
+        earlier.chmod(0o644)
+        done = self.run("--pqc", "--html=-", "-4", f"--targets={hosts}", f"--baseline={earlier}", "--fail-on=regressed", *parallel)
+        check(done.returncode == 0 and done.stdout.startswith("<!DOCTYPE html>") and done.stdout.rstrip().endswith("</html>"), "--html and --baseline", done)
 
     def check_ipv6(self):
         try:
