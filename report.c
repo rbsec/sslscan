@@ -300,22 +300,33 @@ static struct host read_host(const struct json *json) {
   for (size_t i = 0; i < COUNT(keys) && h.result == NULL; i++)
     if ((h.result = json_member(json, keys[i].key)) != NULL)
       h.protocol = keys[i].protocol;
-  if (!json_true(json_member(json, "connected")))
-    h.verdict = UNREACHABLE;
-  else if (h.result != NULL) {
+  const int connected = json_true(json_member(json, "connected"));
+  if (h.result == NULL) {
+    if (!connected)
+      h.verdict = UNREACHABLE;
+  } else {
+    /* As in the summary: a silent IKEv2 responder has a result, so it is inconclusive. */
     const char *id = str(h.result, "verdict");
     h.verdict = INCONCLUSIVE;
-    for (int v = 0; v < VERDICTS; v++)
+    for (int v = 0; v < VERDICTS && connected; v++)
       if (v != UNREACHABLE && v != NOT_ASSESSED && is(id, VERDICT[v].id))
         h.verdict = (enum verdict)v;
   }
   return h;
 }
 
-/* The results don't say what an SSH server was if it couldn't be reached, so don't guess. */
+/* Results of older versions don't say what a server that couldn't be reached was, so don't guess. */
 static void put_protocol(FILE *f, const struct host *h) {
   static const char *const names[] = {"TLS", "SSH", "IKEv2", "TLS"};
-  fputs(h->verdict == UNREACHABLE && h->result == NULL ? "Not known" : names[h->protocol], f);
+  static const char *const ids[] = {"tls", "ssh", "ike"};
+  const char *id = str(h->json, "protocol");
+  if (h->result == NULL)
+    for (size_t i = 0; i < COUNT(ids); i++)
+      if (is(id, ids[i])) {
+        fputs(names[i], f);
+        return;
+      }
+  fputs(h->verdict == UNREACHABLE ? "Not known" : names[h->protocol], f);
 }
 
 /* host:port, which keeps its order whatever script the name is in. */

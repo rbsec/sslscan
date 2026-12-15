@@ -307,6 +307,7 @@ struct pqc_gate {
   int unreachable;        /* Fail when a host can't be scanned. */
   int min_severity;       /* Fail on a finding at least this severe, or -1. */
   int overdue;            /* Fail when a deadline of the --policy has passed. */
+  int regressed;          /* Fail when a host got worse since the --baseline scan. */
   int n_profiles, n_findings;
   const char *profiles[PQC_GATE_MAX];
   const char *findings[PQC_GATE_MAX];

@@ -1209,6 +1209,8 @@ int pqc_gate_parse(const char *spec, struct pqc_gate *gate, char *err, size_t le
       found = gate->unreachable = 1;
     if (!found && strcmp(word, "overdue") == 0)
       found = gate->overdue = 1;
+    if (!found && strcmp(word, "regressed") == 0)
+      found = gate->regressed = 1;
     if (!found && (strcmp(word, "fail") == 0 || strcmp(word, "warn") == 0)) {
       int sev = word[0] == 'f' ? PQC_FAIL : PQC_WARN;
       if (gate->min_severity < 0 || sev < gate->min_severity)

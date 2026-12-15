@@ -1,6 +1,25 @@
 Changelog
 =========
 
+Version: 2.2.4-pqc3
+Date   : 15/12/2026
+Author : jmamblat <jmamblat@icloud.com>
+Changes: The following are a list of changes
+		 > Add --parallel=<n> to scan up to 64 hosts at a time, with the same output in the same order (not on Windows)
+		 > Add --nmap=<file> to scan the TLS, SSH and IKEv2 ports that nmap found
+		 > Add --baseline=<file> to show what got better or worse since an earlier scan, and the regressed condition to --fail-on
+		 > Add --html=<file> to write a report for people, as one page without scripts
+		 > Add --fix to show configuration for nginx, Apache httpd, HAProxy, OpenSSH and strongSwan (--pqc, --ssh, --ike)
+		 > End scans of several hosts with a summary and what to fix first (--pqc, --ssh, --ike)
+		 > Add protocol, starttls, summary, comparison and fixes to the JSON output
+		 > Provide binaries for Linux, macOS and Windows, and a container image, with checksums and build attestations
+		 > Pin OpenSSL 3.5.10 and zlib 1.4 by SHA-256 in static builds, which no longer read openssl.cnf or load providers or engines
+		 > Find the CA certificates of the system with static builds, and say so if there are none
+		 > Count OpenSSH 10.6's ssh-mldsa44-ed25519 host key as post-quantum too, and check its signature (--ssh)
+		 > Accept [IPv6]:port in --targets files
+		 > Scan the last host of a --targets file that doesn't end with a newline
+		 > Test ciphers that OpenSSL lacks on every host of a --targets file, not only the first
+
 Version: 2.2.4-pqc2
 Date   : 10/12/2026
 Author : jmamblat <jmamblat@icloud.com>

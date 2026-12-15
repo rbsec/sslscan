@@ -791,6 +791,17 @@ static void compare_texts(struct comparison *c, const struct finding *b, const s
   free(is);
 }
 
+/* Whether the server had no post-quantum key exchange at all.  It then couldn't have a warning about how it uses it, so
+   getting one along with the key exchange is not a step back. */
+static int had_no_pq(const struct host *h) {
+  for (const struct json *f = json_first(json_member(h->section, "findings")); f; f = json_next(f)) {
+    const char *id = text_of(f, "id"), *severity = text_of(f, "severity");
+    if (id != NULL && severity != NULL && strcmp(id, "pq-key-exchange") == 0 && strcmp(severity, "fail") == 0)
+      return 1;
+  }
+  return 0;
+}
+
 /* Compares all findings with one id; either list may be empty, but not both. */
 static void compare_finding(struct comparison *c, const struct finding *b, size_t nb, const struct finding *a, size_t na) {
   const char *id = nb ? b[0].id : a[0].id;
@@ -838,7 +849,9 @@ static void compare_finding(struct comparison *c, const struct finding *b, size_
       if (level == PQC_INFO) {
         if (known && !c->recovered && !c->lost)
           note(c, CHANGED, "%.100s is now reported (info): %.500s", id, text);
-      } else if (level == PQC_WARN && (!known || c->recovered))
+      } else if (level == PQC_WARN && strcmp(id, "pq-preference") == 0 && had_no_pq(c->b))
+        note(c, CHANGED, "%.100s (warn) applies now that there is post-quantum key exchange: %.500s", id, text);
+      else if (level == PQC_WARN && (!known || c->recovered))
         note(c, CHANGED, "%.100s (warn) could not be tested before: %.500s", id, text);
       else
         note(c, REGRESSED, "New %s finding %.100s: %.500s", name, id, text);
@@ -1191,6 +1204,10 @@ struct json *baseline_compare(const struct json *before, const struct json *afte
     memset(&c, 0, sizeof(c));
     c.b = p->b;
     c.a = p->a;
+    /* Neither scan reached it, but newer versions still say what it should have been. */
+    for (size_t i = 0; i < COUNT(proto_ids) && proto == UNKNOWN; i++)
+      if (text_of(h->node, "protocol") != NULL && strcmp(text_of(h->node, "protocol"), proto_ids[i]) == 0)
+        proto = (enum proto)i;
     struct json *item = json_add_object(hosts, NULL);
     json_add_string(item, "host", h->name);
     json_add_int(item, "port", h->port);

@@ -181,6 +181,9 @@ struct json *summary_build(const struct json *results) {
       unreachable++;
     else if (json_member(h, "protocols") != NULL)
       protocol = 0; /* A normal scan. */
+    for (size_t s = 0; s < COUNT(sections) && protocol == COUNT(sections); s++)
+      if (same(text_of(h, "protocol"), sections[s].protocol))
+        protocol = s;
     if (protocol < COUNT(sections))
       n_protocols[protocol]++;
   }

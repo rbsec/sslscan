@@ -325,7 +325,7 @@ static void assess_tls(struct output *out, const struct json *host, const struct
   /* Nobody but the platform can change its settings. */
   if (json_string(json_member(pqc, "platform")) != NULL)
     return;
-  if (server == NULL && is_other_protocol(json_int(json_member(host, "port"), 0)))
+  if (json_member(host, "starttls") != NULL || (server == NULL && is_other_protocol(json_int(json_member(host, "port"), 0))))
     return;
   /* If post-quantum groups fail although the server or the client offers them, a group list doesn't repair that. */
   if (finding(pqc, "pq-group-unproven") || finding(pqc, "browser-offer-fails"))

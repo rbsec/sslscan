@@ -96,6 +96,7 @@
   #include <fcntl.h>
   #include <signal.h>
 #endif
+#include <stdarg.h>
 #include <string.h>
 #include <ctype.h>
 #include <sys/stat.h>
@@ -142,6 +143,12 @@
 #include "sslscan.h"
 #include "pqc.h"
 #include "export.h"
+#include "baseline.h"
+#include "fixes.h"
+#include "report.h"
+#include "summary.h"
+#include "targets.h"
+#include "workers.h"
 
 #if OPENSSL_VERSION_NUMBER < 0x30500000L
 #error "OpenSSL 3.5 or later is required!"
@@ -247,25 +254,6 @@ int fileExists(char *fileName)
 {
     return access(fileName, R_OK) == 0;
 }
-
-// Read a line from the input...
-void readLine(FILE *input, char *lineFromFile, int maxSize)
-{
-    // Variables...
-    int stripPointer;
-
-    // Read line from file...
-    fgets(lineFromFile, maxSize, input);
-
-    // Clear the end-of-line stuff...
-    stripPointer = strlen(lineFromFile) -1;
-    while (stripPointer >= 0 && ((lineFromFile[stripPointer] == '\r') || (lineFromFile[stripPointer] == '\n') || (lineFromFile[stripPointer] == ' ')))
-    {
-        lineFromFile[stripPointer] = 0;
-        stripPointer--;
-    }
-}
-
 
 int readOrLogAndClose(int fd, void* buffer, size_t len, const struct sslCheckOptions *options)
 {
@@ -3947,6 +3935,14 @@ void gateFailed(struct sslCheckOptions *options, const char *why) {
 /* Set while there is a JSON file to complete. */
 static struct sslCheckOptions *json_unfinished = NULL;
 
+/* What needs the results of all hosts together: the summary, --baseline and --html. */
+static struct {
+  const char *html_path;
+  struct json *baseline;   /* The earlier results, or NULL. */
+  struct json *results;    /* An array with every host so far, or NULL if nothing needs them. */
+  struct json *summary, *comparison; /* Made when all hosts have been scanned. */
+} fleet;
+
 static void jsonWriteHost(struct sslCheckOptions *options) {
   if (options->json == NULL)
     return;
@@ -3956,9 +3952,21 @@ static void jsonWriteHost(struct sslCheckOptions *options) {
     json_write(options->jsonOutput, options->json, 2);
     fflush(options->jsonOutput);
   }
-  json_free(options->json);
+  if (fleet.results != NULL) {
+    if (fleet.html_path != NULL && !options->fix)
+      fixes_add(options->json); /* The report always has them; the JSON only with --fix. */
+    json_append(fleet.results, options->json);
+  } else
+    json_free(options->json);
   options->json = NULL;
 }
+
+/* With --json and --baseline on the same file: that file, and the new one that replaces it once every host was scanned.
+   An interrupted scan must not cost the results to compare with. */
+static const char *json_replaces = NULL;
+static char *json_new_path = NULL;
+static int scan_complete = 0;
+static int output_failed = 0; /* An output file is missing or incomplete, so the run must not pass. */
 
 /* Completes the JSON file.  This also runs on exit(), so that the file is valid even then. */
 static void jsonFinish(void) {
@@ -3969,17 +3977,54 @@ static void jsonFinish(void) {
   if (options->json != NULL)
     json_add_string(json_get_array(options->json, "errors"), NULL, "The scan stopped early.");
   jsonWriteHost(options);
-  fprintf(options->jsonOutput, "%s],\n  \"errors\": ", options->jsonResults ? "\n  " : "");
+  fprintf(options->jsonOutput, "%s],\n", options->jsonResults ? "\n  " : "");
+  if (fleet.summary != NULL) {
+    fputs("  \"summary\": ", options->jsonOutput);
+    json_write(options->jsonOutput, fleet.summary, 1);
+    fputs(",\n", options->jsonOutput);
+  }
+  if (fleet.comparison != NULL) {
+    fputs("  \"comparison\": ", options->jsonOutput);
+    json_write(options->jsonOutput, fleet.comparison, 1);
+    fputs(",\n", options->jsonOutput);
+  }
+  fputs("  \"errors\": ", options->jsonOutput);
   json_write(options->jsonOutput, options->jsonErrors, 1);
   fputs("\n}\n", options->jsonOutput);
   json_free(options->jsonErrors);
   options->jsonErrors = NULL;
   int failed = ferror(options->jsonOutput);
-  if (fclose(options->jsonOutput) != 0 || failed)
+  if (fclose(options->jsonOutput) != 0 || failed) {
     fprintf(stderr, "ERROR: Could not write all of the JSON output.\n");
+    output_failed = failed = 1;
+  }
+  if (json_replaces != NULL) {
+#ifdef _WIN32
+    if (scan_complete && !failed)
+      remove(json_replaces); /* rename() doesn't replace files there. */
+#endif
+    if (!scan_complete || failed) {
+      fprintf(stderr, "Not every host was scanned, so %s keeps the earlier results. The new ones are in %s.\n", json_replaces, json_new_path);
+    } else if (rename(json_new_path, json_replaces) != 0) {
+      fprintf(stderr, "ERROR: Could not replace %s. The new results are in %s.\n", json_replaces, json_new_path);
+      output_failed = 1;
+    }
+    free(json_new_path);
+    json_new_path = NULL;
+  }
 }
 
-static void jsonStart(struct sslCheckOptions *options, const char *path) {
+static void jsonStart(struct sslCheckOptions *options, const char *path, const char *baseline) {
+  if (baseline != NULL && strcmp(path, baseline) == 0) {
+    size_t size = strlen(path) + sizeof(".new");
+    if ((json_new_path = malloc(size)) == NULL) {
+      printf_error("Out of memory.");
+      exit(1);
+    }
+    snprintf(json_new_path, size, "%s.new", path);
+    json_replaces = path;
+    path = json_new_path;
+  }
   if (strcmp(path, "-") == 0) {
     options->jsonOutput = stdout;
     xml_to_stdout = 1;
@@ -4023,6 +4068,7 @@ static void exportWrite(const char *what, const char *path, const struct exporte
   FILE *f = strcmp(path, "-") == 0 ? stdout : fopen(path, "w");
   if (f == NULL) {
     fprintf(stderr, "ERROR: Could not open %s output file %s.\n", what, path);
+    output_failed = 1;
     return;
   }
   if (strcmp(what, "CBOM") == 0) {
@@ -4030,8 +4076,10 @@ static void exportWrite(const char *what, const char *path, const struct exporte
   } else
     export_write_sarif(f, e, VERSION);
   int failed = ferror(f);
-  if ((f == stdout ? fflush(f) : fclose(f)) != 0 || failed)
+  if ((f == stdout ? fflush(f) : fclose(f)) != 0 || failed) {
     fprintf(stderr, "ERROR: Could not write all of the %s output.\n", what);
+    output_failed = 1;
+  }
 }
 
 /* Writes --cbom and --sarif.  Called at the end of main, and on exit(), when it runs after jsonFinish because it was registered first. */
@@ -4051,20 +4099,55 @@ static void exportFinish(void) {
 
 static int targets_tested = 0; /* For --fail-on: a run that tested nothing must not pass. */
 
-/* Connects to the current host and tests it. */
-static void testTarget(struct sslCheckOptions *options) {
-  targets_tested++;
-  if (options->jsonOutput != NULL || options->exporter != NULL) {
-    ASN1_TIME *now = X509_gmtime_adj(NULL, 0);
-    options->json = json_new_object();
-    json_add_string(options->json, "host", options->host);
-    json_add_int(options->json, "port", options->port);
-    json_add_string(options->json, "sni", options->sniname);
-    jsonAddTime(options->json, "started", now);
-    json_add_bool(options->json, "connected", false);
-    json_add_array(options->json, "errors");
-    ASN1_TIME_free(now);
+/* Whether anything needs the results of each host as JSON. */
+static int jsonWanted(const struct sslCheckOptions *options) {
+  return options->jsonOutput != NULL || options->exporter != NULL || options->fix || fleet.results != NULL;
+}
+
+/* What TLS is started from: STARTTLS in one of these protocols, or RDP.  NULL if TLS comes first. */
+static const char *starttlsName(const struct sslCheckOptions *options) {
+  if (options->ssh || options->ike)
+    return NULL;
+  return options->starttls_ftp ? "ftp" : options->starttls_imap ? "imap" : options->starttls_irc ? "irc" : options->starttls_ldap ? "ldap" :
+         options->starttls_pop3 ? "pop3" : options->starttls_smtp ? "smtp" : options->starttls_mysql ? "mysql" :
+         options->starttls_xmpp ? "xmpp" : options->starttls_psql ? "postgresql" : options->rdp ? "rdp" : NULL;
+}
+
+/* Sets options->json to the results of the current host, which are still empty. */
+static void jsonNewHost(struct sslCheckOptions *options, time_t started) {
+  ASN1_TIME *t;
+  if (!jsonWanted(options))
+    return;
+  t = ASN1_TIME_set(NULL, started);
+  options->json = json_new_object();
+  json_add_string(options->json, "host", options->host);
+  json_add_int(options->json, "port", options->port);
+  json_add_string(options->json, "sni", options->sniname);
+  json_add_string(options->json, "protocol", options->ssh ? "ssh" : options->ike ? "ike" : "tls");
+  if (starttlsName(options) != NULL)
+    json_add_string(options->json, "starttls", starttlsName(options));
+  jsonAddTime(options->json, "started", t);
+  json_add_bool(options->json, "connected", false);
+  json_add_array(options->json, "errors");
+  ASN1_TIME_free(t);
+}
+
+static void freeCiphers(struct sslCheckOptions *options) {
+  while (options->ciphers != NULL) {
+    struct sslCipher *next = options->ciphers->next;
+    free(options->ciphers);
+    options->ciphers = next;
   }
+}
+
+/* Connects to the current host and tests it.  Leaves the results in options->json. */
+static void scanTarget(struct sslCheckOptions *options) {
+  /* Forget what the host before this one had, or its ciphers would not be tested here. */
+  freeCiphers(options);
+  for (size_t i = 0; i < sizeof(missing_ciphersuites) / sizeof(*missing_ciphersuites); i++)
+    missing_ciphersuites[i].accepted_tls_versions = 0;
+
+  jsonNewHost(options, time(NULL));
   if (options->ike) /* UDP: there is no connection to test first. */
     testIKE(options);
   else if (testConnection(options)) {
@@ -4075,24 +4158,276 @@ static void testTarget(struct sslCheckOptions *options) {
       testHost(options);
   } else if (options->gate != NULL && (options->gate->unreachable || (options->gate->verdicts & (1u << PQC_INCONCLUSIVE))))
     gateFailed(options, "could not connect");
+
+  if (options->fix) {
+    fixes_add(options->json);
+    if (!xml_to_stdout)
+      fixes_print(stdout, options->json, RESET[0] != '\0');
+  }
+}
+
+static void testTarget(struct sslCheckOptions *options) {
+  targets_tested++;
+  scanTarget(options);
   jsonWriteHost(options);
+}
+
+/* Like printf_error, but goes to STDERR even when STDOUT is a document, which other errors don't. */
+static void seriousError(struct sslCheckOptions *options, const char *format, ...) JSON_PRINTF(2, 3);
+static void seriousError(struct sslCheckOptions *options, const char *format, ...) {
+  char text[1024];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(text, sizeof(text), format, args);
+  va_end(args);
+  printf_error("%s", text);
+  if (xml_to_stdout)
+    fprintf(stderr, "ERROR: %s\n", text);
+}
+
+/* Makes this the current host. */
+static void setTarget(struct sslCheckOptions *options, const struct target *target) {
+  options->ssh = target->protocol == TARGET_SSH;
+  options->ike = target->protocol == TARGET_IKE;
+  options->port = target->port;
+  snprintf(options->host, sizeof(options->host), "%s", target->host);
+  if (!options->sni_set)
+    snprintf(options->sniname, sizeof(options->sniname), "%s", options->host);
+}
+
+/* Reports a target that can't be scanned. */
+static void targetProblem(struct sslCheckOptions *options, const struct target *target) {
+  printf_error("%s", target->problem);
+  if (target->fatal)
+    exit(1);
+}
+
+static int scans_failed = 0; /* With --parallel: hosts whose process crashed or exited.  The run must not pass. */
+
+#ifndef _WIN32
+/* What the processes of --parallel work on. */
+struct parallelScan {
+  struct sslCheckOptions *options;
+  const struct target_list *targets;
+};
+
+static int parallelNeeded(void *context, size_t job) {
+  const struct parallelScan *scan = context;
+  return scan->targets->items[job].problem == NULL;
+}
+
+/* Scans one host, in its own process.  Returns whether it met a --fail-on condition. */
+static int parallelScanHost(void *context, size_t job, FILE *xml, FILE *json) {
+  const struct parallelScan *scan = context;
+  struct sslCheckOptions *options = scan->options;
+
+  if (options->xmlOutput != NULL)
+    options->xmlOutput = xml;
+  options->gate_failed = false;
+  setTarget(options, &scan->targets->items[job]);
+  scanTarget(options);
+  if (options->json != NULL)
+    json_write(json, options->json, 0);
+  return options->gate_failed;
+}
+
+/* Adds the results of a host to the output.  This is called in the order of the targets. */
+static void parallelHostDone(void *context, size_t job, const struct worker_result *result) {
+  const struct parallelScan *scan = context;
+  struct sslCheckOptions *options = scan->options;
+  const char *problem;
+  char err[128], why[192];
+
+  if (result == NULL) {
+    targetProblem(options, &scan->targets->items[job]);
+    return;
+  }
+  targets_tested++;
+  setTarget(options, &scan->targets->items[job]);
+  problem = result->problem;
+  if (problem == NULL && jsonWanted(options)) {
+    size_t len;
+    char *text = worker_text(result->output, WORKER_JSON, JSON_MAX_FILE, &len);
+    if (text == NULL)
+      problem = "its results could not be read";
+    else if ((options->json = json_parse(text, len, err, sizeof(err))) == NULL) {
+      snprintf(why, sizeof(why), "its results are not valid: %s", err);
+      problem = why;
+    } else if (json_string(json_member(options->json, "host")) == NULL) {
+      json_free(options->json);
+      options->json = NULL;
+      problem = "its results are not valid";
+    }
+    free(text);
+  }
+  worker_copy(result->output, WORKER_STDOUT, stdout);
+  fflush(stdout);
+  worker_copy(result->output, WORKER_STDERR, stderr);
+  if (problem != NULL) {
+    /* Its XML may end anywhere, so only the error goes there. */
+    scans_failed++;
+    jsonNewHost(options, result->started);
+    seriousError(options, "The scan of %s:%d did not finish: %s.", options->host, options->port, problem);
+    if (options->gate != NULL)
+      gateFailed(options, "the scan did not finish");
+  } else {
+    if (options->xmlOutput != NULL)
+      worker_copy(result->output, WORKER_XML, options->xmlOutput);
+    if (result->value)
+      options->gate_failed = true; /* Its process said why. */
+  }
+  jsonWriteHost(options);
+  printf("\n\n");
+  fflush(stdout);
+}
+#endif
+
+/* Scans all targets.  Returns the number of the signal that stopped it, or 0. */
+static int testTargets(struct sslCheckOptions *options, const struct target_list *targets, int parallel) {
+#ifndef _WIN32
+  if (parallel > 1) {
+    struct parallelScan scan = {options, targets};
+    struct worker_jobs jobs = {targets->count, parallel, &scan, parallelNeeded, parallelScanHost, parallelHostDone};
+    size_t unfinished;
+    int stopped = workers_run(&jobs, &unfinished);
+    if (stopped)
+      seriousError(options, "Stopped by signal %d; %lu of %lu targets were not scanned.", stopped, (unsigned long)unfinished, (unsigned long)targets->count);
+    return stopped;
+  }
+#endif
+  for (size_t i = 0; i < targets->count; i++) {
+    if (targets->items[i].problem != NULL) {
+      targetProblem(options, &targets->items[i]);
+      continue;
+    }
+    setTarget(options, &targets->items[i]);
+    testTarget(options);
+    printf("\n\n");
+  }
+  return 0;
+}
+
+/* Sums up all hosts, compares them with --baseline and writes --html. */
+static void fleetFinish(struct sslCheckOptions *options, int several) {
+  const int colour = RESET[0] != '\0';
+  if (fleet.results == NULL)
+    return;
+
+  fleet.summary = summary_build(fleet.results);
+  if (several && !xml_to_stdout && json_int(json_member(fleet.summary, "assessed"), 0) > 0)
+    summary_print(stdout, fleet.summary, colour);
+
+  if (fleet.baseline != NULL && !scan_complete) {
+    /* Every host that wasn't scanned would show as removed. */
+    seriousError(options, "No comparison with the --baseline file, as not every host was scanned.");
+    if (options->gate != NULL && options->gate->regressed)
+      options->gate_failed = true;
+  } else if (fleet.baseline != NULL) {
+    fleet.comparison = baseline_compare(json_member(fleet.baseline, "results"), fleet.results);
+    if (!xml_to_stdout) {
+      putchar('\n');
+      baseline_print(stdout, fleet.comparison, colour);
+    }
+    long regressions = json_int(json_member(fleet.comparison, "regressions"), -1);
+    if (options->gate != NULL && options->gate->regressed && regressions != 0) {
+      options->gate_failed = true;
+      fprintf(stderr, "--fail-on: %ld host%s regressed since the --baseline scan\n", regressions, regressions == 1 ? "" : "s");
+    }
+  }
+
+  if (fleet.html_path != NULL) {
+    FILE *f = strcmp(fleet.html_path, "-") == 0 ? stdout : fopen(fleet.html_path, "w");
+    if (f == NULL) {
+      fprintf(stderr, "ERROR: Could not open HTML output file %s.\n", fleet.html_path);
+      output_failed = 1;
+    } else {
+      report_write_html(f, fleet.results, fleet.summary, fleet.comparison, VERSION, cbom_timestamp);
+      int failed = ferror(f);
+      if ((f == stdout ? fflush(f) : fclose(f)) != 0 || failed) {
+        fprintf(stderr, "ERROR: Could not write all of the HTML output.\n");
+        output_failed = 1;
+      }
+    }
+  }
+}
+
+static void fleetFree(void) {
+  json_free(fleet.baseline);
+  json_free(fleet.results);
+  json_free(fleet.summary);
+  json_free(fleet.comparison);
+  memset(&fleet, 0, sizeof(fleet));
+}
+
+/* Reads the targets of --targets or --nmap.  Returns 0 if the result of nmap can't be used. */
+static int readTargets(struct sslCheckOptions *options, const char *path, int nmap, struct target_list *targets) {
+  const struct target_options how = {
+    options->ssh_all ? TARGET_SSH : options->ike_all ? TARGET_IKE : TARGET_TLS,
+    options->ssh_all || options->ike_all,
+    options->starttls_ftp || options->starttls_imap || options->starttls_irc || options->starttls_ldap || options->starttls_pop3 ||
+      options->starttls_smtp || options->starttls_mysql || options->starttls_xmpp || options->starttls_psql || options->rdp,
+  };
+  char err[160];
+  FILE *f;
+  int ok = 1;
+
+  memset(targets, 0, sizeof(*targets));
+  if (!fileExists((char *)path)) {
+    if (nmap)
+      seriousError(options, "Nmap file %s does not exist.", path);
+    else
+      printf_error("Targets file %s does not exist.", path);
+    return !nmap;
+  }
+  if ((f = fopen(path, "r")) == NULL) {
+    if (nmap)
+      seriousError(options, "Could not open nmap file %s.", path);
+    else
+      printf_error("Could not open targets file %s.", path);
+    return !nmap;
+  }
+  if (!nmap)
+    targets_read(f, &how, targets);
+  else if (!targets_read_nmap(f, &how, targets, err, sizeof(err))) {
+    seriousError(options, "Could not read nmap file %s: %s.", path, err);
+    ok = 0;
+  } else if (targets->incomplete) {
+    seriousError(options, "The nmap file %s ends early, so some of its hosts may be missing.", path);
+    if (options->gate != NULL) {
+      fprintf(stderr, "--fail-on: the list of targets is not complete\n");
+      options->gate_failed = true;
+    }
+  }
+  fclose(f);
+  return ok;
+}
+
+/* Says what became of the open ports in the result of nmap, as a port that isn't scanned is easy to miss. */
+static void printNmapPorts(const struct target_list *t) {
+  const unsigned long tls = t->used[TARGET_TLS], ssh = t->used[TARGET_SSH], ike = t->used[TARGET_IKE];
+  const unsigned long skipped = t->skipped, invalid = t->invalid, duplicates = t->duplicates;
+  fprintf(stderr, "--nmap: used %lu open ports (%lu TLS, %lu SSH, %lu IKEv2); skipped %lu", tls + ssh + ike, tls, ssh, ike, skipped + invalid + duplicates);
+  if (skipped + invalid + duplicates > 0)
+    fprintf(stderr, " (%lu not TLS, SSH or IKEv2 from the start or not asked for, %lu without a valid address, %lu listed twice)", skipped, invalid, duplicates);
+  fprintf(stderr, "\n");
 }
 
 int main(int argc, char *argv[])
 {
     // Variables...
     struct sslCheckOptions sslOptions;
-    struct sslCipher *sslCipherPointer;
     int argLoop;
     int tempInt;
     int maxSize;
     int xmlArg;
     const char *jsonPath = NULL;
+    const char *baselinePath = NULL;
     const char *unknownArg = NULL;
+    const char *targetsPath = NULL, *nmapPath = NULL;
+    int parallel = 1;
+    int stopped = 0, unusable = false;
     int mode = mode_help;
     int msec;
-    FILE *targetsFile;
-    char line[1024];
 #ifdef _WIN32
     WORD wVersionRequested;
     WSADATA wsaData;
@@ -4100,6 +4435,15 @@ int main(int argc, char *argv[])
     HANDLE hConsole;
     DWORD consoleMode;
     unsigned int enable_colors;
+#endif
+
+#ifndef _WIN32
+    // Without a STDIN, STDOUT or STDERR, a socket or an output file could take its place.
+    int null;
+    while ((null = open("/dev/null", O_RDWR)) >= 0 && null <= STDERR_FILENO)
+        ;
+    if (null >= 0)
+        close(null);
 #endif
 
     // Init...
@@ -4223,7 +4567,34 @@ int main(int argc, char *argv[])
         else if ((strncmp("--targets=", argv[argLoop], 10) == 0) && (strlen(argv[argLoop]) > 10))
         {
             mode = mode_multiple;
-            options->targets = argLoop;
+            targetsPath = argv[argLoop] + 10;
+        }
+
+        // Targets from the results of nmap
+        else if ((strncmp("--nmap=", argv[argLoop], 7) == 0) && (strlen(argv[argLoop]) > 7))
+        {
+            mode = mode_multiple;
+            nmapPath = argv[argLoop] + 7;
+        }
+
+        // How many targets to scan at a time
+        else if (strncmp("--parallel=", argv[argLoop], 11) == 0)
+        {
+            const char *number = argv[argLoop] + 11;
+            size_t len = strlen(number);
+            parallel = len >= 1 && len <= 2 && strspn(number, "0123456789") == len ? atoi(number) : 0;
+            if (parallel < 1 || parallel > WORKERS_MAX)
+            {
+                printf_error("--parallel needs a number from 1 to %d.", WORKERS_MAX);
+                exit(1);
+            }
+#ifdef _WIN32
+            if (parallel > 1)
+            {
+                printf_error("--parallel is not available on Windows.");
+                exit(1);
+            }
+#endif
         }
 
         // Show certificate (only one)
@@ -4277,6 +4648,14 @@ int main(int argc, char *argv[])
             cbom_path = argv[argLoop] + 7;
         else if (strncmp("--sarif=", argv[argLoop], 8) == 0)
             sarif_path = argv[argLoop] + 8;
+
+        // HTML report, comparison with an earlier scan, and configuration to paste
+        else if (strncmp("--html=", argv[argLoop], 7) == 0)
+            fleet.html_path = argv[argLoop] + 7;
+        else if (strncmp("--baseline=", argv[argLoop], 11) == 0)
+            baselinePath = argv[argLoop] + 11;
+        else if (strcmp("--fix", argv[argLoop]) == 0)
+            options->fix = true;
 
         // Verbose
         else if (strcmp("--verbose", argv[argLoop]) == 0)
@@ -4637,6 +5016,16 @@ int main(int argc, char *argv[])
             printf_error("No host given. See %s --help.", argv[0]);
         exit(1);
     }
+    if (mode != mode_help && mode != mode_version && nmapPath != NULL && (targetsPath != NULL || mode != mode_multiple))
+    {
+        printf_error("--nmap can't be combined with --targets or a host.");
+        exit(1);
+    }
+    if (mode != mode_help && mode != mode_version && parallel > 1 && mode != mode_multiple)
+    {
+        printf_error("--parallel scans several hosts at once, so it needs --targets or --nmap.");
+        exit(1);
+    }
     if (options->gate != NULL && pqc_gate_needs_pqc(options->gate) && !options->pqc && !options->ssh && !options->ike && mode != mode_help && mode != mode_version)
     {
         printf_error("These --fail-on conditions need --pqc, --ssh or --ike; only 'unreachable' works without them.");
@@ -4660,7 +5049,17 @@ int main(int argc, char *argv[])
     }
     if (mode != mode_help && mode != mode_version && options->ike_prove && !options->ike && mode != mode_multiple)
     {
-        printf_error("--ike-prove adds a test to --ike, so it needs --ike or ike:// lines in a --targets file.");
+        printf_error("--ike-prove adds a test to --ike, so it needs --ike, ike:// lines in a --targets file, or --nmap.");
+        exit(1);
+    }
+    if (options->fix && !options->pqc && !options->ssh && !options->ike && mode != mode_help && mode != mode_version)
+    {
+        printf_error("--fix shows how to fix the findings of --pqc, --ssh or --ike, so it needs one of them.");
+        exit(1);
+    }
+    if (options->gate != NULL && options->gate->regressed && baselinePath == NULL && mode != mode_help && mode != mode_version)
+    {
+        printf_error("--fail-on=regressed compares with an earlier scan, so it needs --baseline.");
         exit(1);
     }
     if (options->ssh && options->ike)
@@ -4686,24 +5085,46 @@ int main(int argc, char *argv[])
     if (mode != mode_help)
     {
         /* No two outputs may share a file, or STDOUT. */
-        const char *names[] = {"--xml", "--json", "--cbom", "--sarif"};
-        const char *paths[] = {xmlArg > 0 ? argv[xmlArg] + 6 : NULL, jsonPath, cbom_path, sarif_path};
-        for (int i = 0; i < 4; i++)
+        const char *names[] = {"--xml", "--json", "--cbom", "--sarif", "--html"};
+        const char *paths[] = {xmlArg > 0 ? argv[xmlArg] + 6 : NULL, jsonPath, cbom_path, sarif_path, fleet.html_path};
+        for (int i = 0; i < 5; i++)
         {
             if (paths[i] != NULL && paths[i][0] == '\0')
             {
                 printf_error("%s needs a file name, or - for STDOUT.", names[i]);
                 exit(1);
             }
-            for (int j = i + 1; j < 4; j++)
+            /* --json may replace the --baseline file, which is read first, so that each scan is compared with the last. */
+            if (baselinePath != NULL && paths[i] != NULL && i != 1 && strcmp(paths[i], baselinePath) == 0)
+            {
+                printf_error("%s would overwrite the --baseline file %s.", names[i], baselinePath);
+                exit(1);
+            }
+            for (int j = i + 1; j < 5; j++)
                 if (paths[i] != NULL && paths[j] != NULL && strcmp(paths[i], paths[j]) == 0)
                 {
                     printf_error("%s and %s can't both write to %s.", names[i], names[j], strcmp(paths[i], "-") == 0 ? "STDOUT" : paths[i]);
                     exit(1);
                 }
         }
-        if ((cbom_path != NULL && strcmp(cbom_path, "-") == 0) || (sarif_path != NULL && strcmp(sarif_path, "-") == 0))
+        if ((cbom_path != NULL && strcmp(cbom_path, "-") == 0) || (sarif_path != NULL && strcmp(sarif_path, "-") == 0) ||
+            (fleet.html_path != NULL && strcmp(fleet.html_path, "-") == 0))
             xml_to_stdout = 1;
+    }
+    if (mode == mode_single || mode == mode_multiple)
+    {
+        /* Read before any output file is opened, as --json may write to the same one. */
+        if (baselinePath != NULL)
+        {
+            char err[256];
+            if ((fleet.baseline = baseline_load(baselinePath, err, sizeof(err))) == NULL)
+            {
+                seriousError(options, "--baseline: %s %s.", baselinePath, err);
+                exit(1);
+            }
+        }
+        if (baselinePath != NULL || fleet.html_path != NULL || (mode == mode_multiple && (options->pqc || options->ssh || options->ike)))
+            fleet.results = json_new_array();
     }
 
     // Open XML file output...
@@ -4728,11 +5149,11 @@ int main(int argc, char *argv[])
         fprintf(options->xmlOutput, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<document title=\"SSLScan Results\" version=\"%s\" web=\"http://github.com/rbsec/sslscan\">\n", VERSION);
     }
 
-    if ((cbom_path != NULL || sarif_path != NULL) && (mode == mode_single || mode == mode_multiple))
+    if ((cbom_path != NULL || sarif_path != NULL || fleet.html_path != NULL) && (mode == mode_single || mode == mode_multiple))
     {
         /* Fail now rather than after the scan if a file can't be written. */
-        const char *paths[] = {cbom_path, sarif_path};
-        for (int i = 0; i < 2; i++)
+        const char *paths[] = {cbom_path, sarif_path, fleet.html_path};
+        for (int i = 0; i < 3; i++)
         {
             FILE *f;
             if (paths[i] == NULL || strcmp(paths[i], "-") == 0)
@@ -4744,17 +5165,20 @@ int main(int argc, char *argv[])
             }
             fclose(f);
         }
-        if ((options->exporter = export_new()) == NULL)
-        {
-            printf_error("Out of memory.");
-            exit(1);
-        }
         cbomIdentify();
-        export_unfinished = options;
-        atexit(exportFinish);
+        if (cbom_path != NULL || sarif_path != NULL)
+        {
+            if ((options->exporter = export_new()) == NULL)
+            {
+                printf_error("Out of memory.");
+                exit(1);
+            }
+            export_unfinished = options;
+            atexit(exportFinish);
+        }
     }
     if (jsonPath != NULL && (mode == mode_single || mode == mode_multiple))
-        jsonStart(options, jsonPath);
+        jsonStart(options, jsonPath, baselinePath);
 
     // Build the list of ciphers missing from OpenSSL.
     findMissingCiphers();
@@ -4781,6 +5205,9 @@ int main(int argc, char *argv[])
             printf("%sOptions:%s\n", COL_BLUE, RESET);
             printf("  %s--targets=<file>%s     A file containing a list of hosts to check.\n", COL_GREEN, RESET);
             printf("                       Hosts can  be supplied  with ports (host:port)\n");
+            printf("  %s--nmap=<file>%s        Check the TLS, SSH and IKEv2 ports that nmap found open, from the file it wrote\n", COL_GREEN, RESET);
+            printf("                       with -oX or -oG\n");
+            printf("  %s--parallel=<n>%s       Check up to n hosts of --targets or --nmap at a time (1 to %d, default 1)\n", COL_GREEN, RESET, WORKERS_MAX);
             printf("  %s--sni-name=<name>%s    Hostname for SNI\n", COL_GREEN, RESET);
             printf("  %s--ipv4, -4%s           Only use IPv4\n", COL_GREEN, RESET);
             printf("  %s--ipv6, -6%s           Only use IPv6\n", COL_GREEN, RESET);
@@ -4842,6 +5269,10 @@ int main(int argc, char *argv[])
             printf("  %s--json=<file>%s        Output results to a JSON file\n", COL_GREEN, RESET);
             printf("  %s--cbom=<file>%s        Write a CycloneDX 1.6 cryptography bill of materials (- for STDOUT)\n", COL_GREEN, RESET);
             printf("  %s--sarif=<file>%s       Write the --pqc and --ssh findings as SARIF 2.1.0 (- for STDOUT)\n", COL_GREEN, RESET);
+            printf("  %s--html=<file>%s        Write a report for people as one HTML file (- for STDOUT)\n", COL_GREEN, RESET);
+            printf("  %s--baseline=<file>%s    Show what changed since an earlier scan, saved with --json=<file>\n", COL_GREEN, RESET);
+            printf("  %s--fix%s                With --pqc, --ssh or --ike, show configuration to paste for what can be\n", COL_GREEN, RESET);
+            printf("                       fixed: nginx, Apache, HAProxy, OpenSSH and strongSwan\n");
             printf("  %s--ssh%s                Assess SSH post-quantum readiness instead of TLS (port 22).\n", COL_GREEN, RESET);
             printf("                       In a --targets file, ssh://host[:port] does this for one line\n");
             printf("  %s--ike%s                Assess IKEv2 (IPsec VPN) post-quantum key exchange instead of TLS\n", COL_GREEN, RESET);
@@ -4856,7 +5287,7 @@ int main(int argc, char *argv[])
             printf("                       unreachable, and with --pqc: not-ready, action-required,\n");
             printf("                       not-post-quantum, inconclusive, fail, warn, a guidance id\n");
             printf("                       such as cnsa-2.0 (fails unless met), overdue (a --policy deadline\n");
-            printf("                       has passed), or a finding id\n");
+            printf("                       has passed), or a finding id; and with --baseline: regressed\n");
             printf("  %s--help%s               Display the help text you are now reading\n\n", COL_GREEN, RESET);
             printf("%sExample:%s\n", COL_BLUE, RESET);
             printf("  %s%s 127.0.0.1%s\n", COL_GREEN, argv[0], RESET);
@@ -4876,111 +5307,15 @@ int main(int argc, char *argv[])
             }
             else
             {
-                if (fileExists(argv[options->targets] + 10) == true)
-                {
-                    // Open targets file...
-                    targetsFile = fopen(argv[options->targets] + 10, "r");
-                    if (targetsFile == NULL)
-                    {
-                        printf_error("Could not open targets file %s.", argv[options->targets] + 10);
-                    }
-                    else
-                    {
-                        readLine(targetsFile, line, sizeof(line));
-                        while (feof(targetsFile) == 0)
-                        {
-                            if (strlen(line) != 0)
-                            {
-                                // Strip https:// from the start of the hostname
-                                if (strncmp(line, "https://", 8) == 0)
-                                {
-                                    memmove(line, line + 8, (strlen(line) - 8));
-                                    memset(line + (strlen(line) - 8), 0, 8);
-                                }
-                                // ssh:// makes this one target an SSH server, ike:// an IKEv2 responder
-                                options->ssh = options->ssh_all;
-                                options->ike = options->ike_all;
-                                if (strncmp(line, "ike://", 6) == 0)
-                                {
-                                    memmove(line, line + 6, strlen(line + 6) + 1);
-                                    options->ike = true;
-                                    options->ssh = false;
-                                    if (options->starttls_ftp || options->starttls_imap || options->starttls_irc || options->starttls_ldap || options->starttls_pop3 ||
-                                        options->starttls_smtp || options->starttls_mysql || options->starttls_xmpp || options->starttls_psql || options->rdp)
-                                    {
-                                        printf_error("Skipping ike://%s: IKEv2 can't be combined with --rdp or STARTTLS.", line);
-                                        readLine(targetsFile, line, sizeof(line));
-                                        continue;
-                                    }
-                                }
-                                if (strncmp(line, "ssh://", 6) == 0)
-                                {
-                                    memmove(line, line + 6, strlen(line + 6) + 1); // With its NUL, so no old bytes are left to read.
-                                    options->ssh = true;
-                                    options->ike = false;
-                                    if (options->starttls_ftp || options->starttls_imap || options->starttls_irc || options->starttls_ldap || options->starttls_pop3 ||
-                                        options->starttls_smtp || options->starttls_mysql || options->starttls_xmpp || options->starttls_psql || options->rdp)
-                                    {
-                                        printf_error("Skipping ssh://%s: SSH can't be combined with --rdp or STARTTLS.", line);
-                                        readLine(targetsFile, line, sizeof(line));
-                                        continue;
-                                    }
-                                }
-                                // Get host...
-                                tempInt = 0;
-                                while ((line[tempInt] != 0) && (line[tempInt] != ':'))
-                                    tempInt++;
-                                int hasPort = line[tempInt] == ':';
-                                line[tempInt] = 0;
-                                strncpy(options->host, line, sizeof(options->host) -1);
-
-                                if (!options->sni_set)
-                                {
-                                    strncpy(options->sniname, options->host, sizeof(options->host) -1);
-                                }
-
-                                // Get port (if it exists)...  Only read past the host if a ':' was there.
-                                tempInt++;
-                                if (hasPort && strlen(line + tempInt) > 0)
-                                {
-                                    int port;
-                                    port = atoi(line + tempInt);
-                                    // Invalid port
-                                    if (port <= 0 || port > 65535)
-                                    {
-                                        printf_error("Invalid port specified.");
-                                        exit(1);
-                                    }
-                                    else
-                                    {
-                                        options->port = port;
-                                    }
-                                }
-                                // Otherwise assume 443, or 22 for SSH
-                                else
-                                {
-                                    options->port = options->ssh ? 22 : options->ike ? 500 : 443;
-                                }
-
-                                // Test the host...
-                                testTarget(options);
-                                printf("\n\n");
-                            }
-                            readLine(targetsFile, line, sizeof(line));
-                        }
-                    }
-                }
-                else
-                    printf_error("Targets file %s does not exist.", argv[options->targets] + 10);
+                struct target_list targets;
+                unusable = !readTargets(options, nmapPath != NULL ? nmapPath : targetsPath, nmapPath != NULL, &targets);
+                stopped = testTargets(options, &targets, parallel);
+                if (nmapPath != NULL && !unusable)
+                    printNmapPorts(&targets);
+                targets_free(&targets);
             }
 
-            // Free Structures
-            while (options->ciphers != 0)
-            {
-                sslCipherPointer = options->ciphers->next;
-                free(options->ciphers);
-                options->ciphers = sslCipherPointer;
-            }
+            freeCiphers(options);
             break;
     }
 
@@ -4990,8 +5325,11 @@ int main(int argc, char *argv[])
         fprintf(options->xmlOutput, "</document>\n");
         fclose(options->xmlOutput);
     }
+    scan_complete = !stopped && !unusable && (mode == mode_single || targets_tested > 0);
+    fleetFinish(options, mode == mode_multiple);
     jsonFinish();
     exportFinish(); /* Here too, not only from atexit: options lives on this stack. */
+    fleetFree();
 
     if (options->gate != NULL && targets_tested == 0 && (mode == mode_single || mode == mode_multiple))
     {
@@ -4999,7 +5337,18 @@ int main(int argc, char *argv[])
         options->gate_failed = 1;
     }
 
-    return options->gate_failed ? 3 : 0;
+#ifndef _WIN32
+    if (stopped)
+    {
+        /* The output is complete, but the caller must see that the scan isn't. */
+        fflush(NULL);
+        signal(stopped, SIG_DFL);
+        raise(stopped);
+    }
+#endif
+    if (options->gate_failed)
+        return 3;
+    return stopped || unusable || scans_failed > 0 || output_failed ? 1 : 0;
 }
 
 int runSSLv2Test(struct sslCheckOptions *options) {

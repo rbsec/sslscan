@@ -38,7 +38,16 @@ Show summary of options
 .B \-\-targets=<file>
 A file containing a list of hosts to
 check. Hosts can be supplied with
-ports (i.e. host:port). One target per line
+ports (i.e. host:port). One target per line. An IPv6 address needs
+brackets: [2001:db8::1]:443
+.TP
+.B \-\-nmap=<file>
+.br
+Scan the open TLS, SSH and IKEv2 ports that nmap found, from its \-oX or \-oG output. Run nmap with \-sV, and prefer \-oX, which keeps the host names that SNI needs. Ports that need STARTTLS or have no TLS are skipped and counted on stderr. With \fB\-\-ssh\fR or \fB\-\-ike\fR, only those ports are scanned.
+.TP
+.B \-\-parallel=<n>
+.br
+Scan up to n hosts (1 to 64, default 1) of \fB\-\-targets\fR or \fB\-\-nmap\fR at a time. The output stays the same, in the order of the list. If the scan of a host crashes, it is reported as not connected and the exit code is 1, or 3 with \fB\-\-fail\-on\fR. \fB\-\-sleep\fR applies to each host separately. Not available on Windows.
 .TP
 .B \-\-sni\-name=<name>
 Use a different hostname for SNI
@@ -248,10 +257,25 @@ Write a CycloneDX 1.6 cryptography bill of materials: the protocols, algorithms 
 Write the FAIL and WARN findings of \fB\-\-pqc\fR, \fB\-\-ssh\fR or \fB\-\-ike\fR as a SARIF 2.1.0 log, for code scanning tools. Needs one of those options. - means stdout.
 .br
 .TP
+.B \-\-html=<file>
+.br
+Write a report for people as one HTML page, without scripts or anything loaded from elsewhere: the summary, what to fix, and every host. - means stdout.
+.br
+.TP
+.B \-\-baseline=<file>
+.br
+Compare each host with an earlier scan, saved with \fB\-\-json=<file>\fR, and show what got better or worse. \fB\-\-json\fR may replace the same file, so that each scan is compared with the one before. There is no comparison if the scan is interrupted. See also \fB\-\-fail\-on=regressed\fR.
+.br
+.TP
+.B \-\-fix
+.br
+With \fB\-\-pqc\fR, \fB\-\-ssh\fR or \fB\-\-ike\fR, show configuration to paste for what can be fixed, for nginx, Apache httpd, HAProxy, OpenSSH or strongSwan. Read it before you use it: the scan can't see the server's present configuration.
+.br
+.TP
 .B \-\-fail\-on=<list>
 .br
 Exit with code 3 if any host meets one of these comma-separated conditions, and print the reasons on stderr.
-\fBunreachable\fR works on its own; the others need \fB\-\-pqc\fR, \fB\-\-ssh\fR or \fB\-\-ike\fR:
+\fBunreachable\fR works on its own, and \fBregressed\fR, for a host that got worse, needs \fB\-\-baseline\fR; the others need \fB\-\-pqc\fR, \fB\-\-ssh\fR or \fB\-\-ike\fR:
 \fBnot-ready\fR, \fBaction-required\fR (that or worse), \fBnot-post-quantum\fR and \fBinconclusive\fR for verdicts;
 \fBfail\fR and \fBwarn\fR for any finding that severe or worse; a guidance id such as \fBcnsa-2.0\fR (TLS only), which fails unless it is met (an unknown result fails too);
 \fBoverdue\fR when a \fB\-\-policy\fR deadline has passed (TLS only);
@@ -283,7 +307,7 @@ sslscan 127.0.0.1:443
 sslscan [::1]
 sslscan [::1]:443
 .SH EXIT STATUS
-0 when the scan ran, 1 for a usage error, and 3 when a host met a \fB\-\-fail\-on\fR condition.
+0 when the scan ran, 1 for a usage error or when the scan of a host crashed, and 3 when a host met a \fB\-\-fail\-on\fR condition.
 .SH AUTHOR
 sslscan was originally written by Ian Ventura-Whiting <fizz@titania.co.uk>.
 .br

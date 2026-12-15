@@ -32,7 +32,7 @@ jobs:
       - name: make check (unit tests, then scans of local TLS, SSH and IKEv2 servers)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -qq openssh-server libxml2-utils
+          sudo apt-get install -qq openssh-server libxml2-utils nginx-light haproxy apache2
           # The --ike-prove tests need ML-KEM in Python's cryptography; Ubuntu's package is too old.
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install -q 'cryptography==51.0.1'

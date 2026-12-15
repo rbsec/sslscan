@@ -766,7 +766,19 @@ static void test_size(void) {
   json_free(worse);
 }
 
+/* A warning about how post-quantum key exchange is used only counts against a server that already had it. */
+static void test_first_pq(void) {
+#define PREFERENCE F("pq-preference", "warn", "picks x25519")
+  CHECK(PQC("not-ready", FINDINGS(F("pq-key-exchange", "fail", "none"))),
+        PQC("key-exchange-ready", FINDINGS(F("pq-key-exchange", "pass", "ok") ", " PREFERENCE)), "improved",
+        "changed: pq-preference (warn) applies now");
+  CHECK(PQC("key-exchange-ready", FINDINGS(F("pq-key-exchange", "pass", "ok"))),
+        PQC("key-exchange-ready", FINDINGS(F("pq-key-exchange", "pass", "ok") ", " PREFERENCE)), "regressed",
+        "regressed: New warn finding pq-preference");
+}
+
 int main(void) {
+  test_first_pq();
   test_verdicts();
   test_findings();
   test_noise();

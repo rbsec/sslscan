@@ -10,6 +10,54 @@
 | Forked from | `master` at [`27a1663`](https://github.com/rbsec/sslscan/commit/27a166306f0b0a4fd6a1038df4e715b590782795) (4 December 2026), two commits after release 2.2.4 |
 | Branch | `master` |
 
+## What's new in 2.2.4-pqc3
+
+Scan a whole estate, see what to fix first, and notice when something gets worse.
+
+| Try this | What you get |
+|---|---|
+| `sslscan --pqc --targets=hosts.txt --parallel=16` | many hosts at once, and a [summary](#many-hosts) of the estate |
+| `sslscan --pqc --nmap=scan.xml` | a scan of what [nmap found](#many-hosts) |
+| `sslscan --pqc --targets=hosts.txt --html=report.html` | [a report](#html-report) to send to people who don't use a terminal |
+| `sslscan --pqc --targets=hosts.txt --baseline=last-week.json` | [what changed](#what-changed) since an earlier scan, and a CI gate for it |
+| `sslscan --pqc --fix example.com` | [configuration to paste](#configuration-to-paste) for nginx, Apache, HAProxy, OpenSSH or strongSwan |
+| [Download it](#install) | ready-made binaries for Linux, macOS and Windows, and a container image |
+
+A list of hosts now ends with where you stand (this and the other examples are real output, from test servers on one machine):
+
+```
+3 of 6 hosts have post-quantum key exchange
+       1  post-quantum: key exchange and certificates or host keys
+       2  key-exchange-ready: nothing urgent left
+       2  not-ready: traffic recorded today could be decrypted later
+       1  unreachable: nothing is known
+
+Fix first:
+  1. [FAIL] No post-quantum key exchange for browsers - 2 hosts
+     -> Enable X25519MLKEM768. This is the most urgent fix. OpenSSL 3.5 or later does so by default; if you set a group list yourself, add it there.
+     api.localhost:8444, intranet.localhost:8445
+```
+
+<img src="docs/report.png" alt="The HTML report: 3 of 6 hosts have post-quantum key exchange, a bar with the verdicts, and what to fix first" width="640">
+
+## Install
+
+Each [release](https://github.com/sourcefrenchy/sslscan-pqc/releases) has binaries that need nothing else installed: `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64` and `windows-x64`. With the [GitHub CLI](https://cli.github.com), for example on Linux:
+
+    gh release download 2.2.4-pqc3 -R sourcefrenchy/sslscan-pqc -p '*linux-x64*' -p SHA256SUMS
+    sha256sum --check --ignore-missing SHA256SUMS     # macOS: shasum -a 256 --check --ignore-missing SHA256SUMS
+    gh attestation verify sslscan-pqc-2.2.4-pqc3-linux-x64.tar.gz --repo sourcefrenchy/sslscan-pqc
+    tar -xzf sslscan-pqc-2.2.4-pqc3-linux-x64.tar.gz
+
+The attestation proves that GitHub built the file from this repository. The macOS binaries (macOS 11 or later) are not notarized by Apple: if you downloaded one with a browser, run `xattr -d com.apple.quarantine sslscan` first. The Windows binary is not signed either, and has no `--parallel`.
+
+Or run the container image, for x64 and arm64:
+
+    docker run --rm ghcr.io/sourcefrenchy/sslscan-pqc:2.2.4-pqc3 --pqc example.com
+    docker run --rm -v "$PWD/ca.pem:/ca.pem:ro" -e SSL_CERT_FILE=/ca.pem ghcr.io/sourcefrenchy/sslscan-pqc:2.2.4-pqc3 --pqc intranet.example.com    # with a private CA
+
+To build it yourself, see [Building](#building).
+
 ## Why now
 
 - **The standards are ready.** NIST published ML-KEM, ML-DSA and SLH-DSA in August 2024. In October 2026 its final transition plan, [IR 8547](https://csrc.nist.gov/pubs/ir/8547/final), set the dates: RSA and elliptic curves are deprecated after 2030 and disallowed after 2035.
@@ -35,6 +83,66 @@ Traffic recorded today can be decrypted later, so key exchange comes first. This
 | `inconclusive` | The server stopped answering (scan again with `--sleep=500`), refused every connection, or its certificates could not be read. |
 
 It also reports separately on published guidance: NCSC's post-quantum TLS profiles, hybrid key exchange as wanted by the EU, Germany's BSI and France's ANSSI, what Australia's ISM will still approve after 2030, NIST's approved post-quantum key establishment and signatures, Chrome's 15 March 2027 P-256 CA change, and NSA's CNSA 1.0 and CNSA 2.0. They differ: `X25519MLKEM768` meets NCSC's and NIST's, for example, but not CNSA 2.0, which needs pure ML-KEM-1024 and ML-DSA-87. Hybrids such as `SecP384r1MLKEM1024` don't count for CNSA 2.0 either: its [TLS profile](https://datatracker.ietf.org/doc/draft-becker-cnsa2-tls-profile/) (section 7.2.1) requires the server to choose `MLKEM1024` and to accept no other group. The NIST results are about algorithms only; a scan can't tell whether the server uses a FIPS 140 validated module.
+
+### Many hosts
+
+    ./sslscan --pqc --targets=hosts.txt --parallel=16 --json=results.json
+    nmap -sV -oX scan.xml 192.0.2.0/24 && ./sslscan --pqc --nmap=scan.xml --parallel=16
+
+`--parallel=<n>` scans up to n hosts (1 to 64) at a time, each in a process of its own. The output is the same as without it, in the order of the list. If the scan of one host crashes, the others go on, that host is reported as not connected, and the exit code is 1 (3 with `--fail-on`). `--sleep` applies to each host separately. It is not available on Windows.
+
+`--nmap=<file>` scans the open TLS, SSH and IKEv2 ports of an nmap result, from `-oX` or `-oG`. Run nmap with `-sV`, which is how it finds TLS on unusual ports. Prefer `-oX`: it keeps the names you gave nmap, which are needed for SNI. Ports that need STARTTLS or have no TLS are skipped, and counted on stderr. With `--ssh` or `--ike`, only those ports are scanned.
+
+With more than one host and `--pqc`, `--ssh` or `--ike`, the scan ends with a summary: how many hosts have each verdict, and what to fix first, by severity and number of hosts. The JSON output has it as `summary`.
+
+### HTML report
+
+    ./sslscan --pqc --targets=hosts.txt --html=report.html
+
+`--html=<file>` writes the summary, every host with its findings, and configuration to paste, as one page for people. It has no scripts and loads nothing, so it can be mailed, archived or printed. It also shows the changes if you use `--baseline`. The page lists your weak servers: share it accordingly.
+
+### What changed
+
+    ./sslscan --pqc --targets=hosts.txt --json=last-week.json
+    ./sslscan --pqc --targets=hosts.txt --baseline=last-week.json --fail-on=regressed
+
+`--baseline=<file>` compares each host with an earlier `--json` file, whatever else the two scans have in common:
+
+```
+Compared with the earlier scan: 1 regressed, 1 improved, 4 unchanged
+
+Regressed:
+  api.localhost:8444 (tls)  key-exchange-ready -> not-ready
+    - The verdict went from key-exchange-ready to not-ready
+    - Key exchange groups no longer accepted: X25519MLKEM768
+    ...
+Improved:
+  mail.localhost:8446 (tls)  not-ready -> key-exchange-ready
+    + The verdict went from not-ready to key-exchange-ready
+    + Key exchange groups newly accepted: X25519MLKEM768
+    ...
+```
+
+`--fail-on=regressed` exits with 3 only if a host got worse, so a CI job can start today, with servers that aren't ready yet, and still catch a step back. `--json` may name the same file as `--baseline`, which makes each run compare with the one before, so a step back is reported once. The file is only replaced when every host has been scanned. Compare scans made with the same options: a check that only one of them made is not counted as better or worse, except that a check which passed before and is missing now is a step back. If the scan is interrupted there is no comparison, and `--fail-on=regressed` fails.
+
+### Configuration to paste
+
+    ./sslscan --pqc --fix example.com
+
+`--fix` adds configuration for what the scan found, for the software the server says it runs, or else for all that it could be:
+
+```
+nginx (pq-key-exchange, tls12-p384)
+  File:     nginx.conf, in the http block. Replace lines that set the same there and in server blocks
+  Requires: nginx 1.13.0 or later, with OpenSSL 3.5 or later.
+
+    ssl_ecdh_curve X25519MLKEM768/P-384:X25519:P-256;
+
+  Check:    nginx -t
+  Source:   https://nginx.org/en/docs/http/ngx_http_ssl_module.html
+```
+
+It covers nginx, Apache httpd and HAProxy for TLS, OpenSSH, and strongSwan. The scan only sees what the server answers, not its configuration, so read each piece before you use it, run the check it names, and keep a session open when you change SSH. The OpenSSH configuration was tested on a real server; the one for strongSwan comes from its documentation only.
 
 ### Deadlines
 
@@ -92,7 +200,7 @@ Limits: only TLS over TCP, HTTP/3 with `--quic`, SSH, and the IKEv2 key exchange
 | `mlkem512-sha256`, `mlkem768-sha256`, `mlkem1024-sha384` | pure ML-KEM from an Internet-Draft (WARN) |
 | anything else | classical (FAIL if nothing post-quantum is offered) |
 
-It also flags SHA-1 and 1024-bit key exchange, `ssh-rsa` and `ssh-dss` host keys, and OpenSSH older than 9.9 (from the version it announces; distributions sometimes backport ML-KEM). ML-DSA host keys (`ssh-mldsa-44`, `ssh-mldsa-65`, `ssh-mldsa-87`, `ssh-mldsa44-ed25519`, `ssh-mldsa87-p384`, and `ssh-mldsa44-ed25519@openssh.com`) are recognised, but they are still Internet-Drafts. OpenSSH 10.4 and later can use `ssh-mldsa44-ed25519@openssh.com` (ML-DSA-44 with Ed25519) if `HostKeyAlgorithms` lists it; when a server offers it, the scan runs a key exchange signed by that key and checks both halves of the signature. If that fails while a classical host key signs the same exchange, the finding `ssh-pq-host-key-unproven` is a FAIL and the key doesn't count. Tested against OpenSSH 10.5. Its certificate form doesn't count, since the CA's own signature may be classical. Only these exact names count as post-quantum, for host keys and key exchange alike. The verdicts are the same as for TLS, with host keys in place of certificates. Which method a client ends up with depends on the client's own list: OpenSSH 10.0 and later put `mlkem768x25519-sha256` first, but vendors can change that.
+It also flags SHA-1 and 1024-bit key exchange, `ssh-rsa` and `ssh-dss` host keys, and OpenSSH older than 9.9 (from the version it announces; distributions sometimes backport ML-KEM). ML-DSA host keys (`ssh-mldsa-44`, `ssh-mldsa-65`, `ssh-mldsa-87`, `ssh-mldsa44-ed25519`, `ssh-mldsa87-p384`, and `ssh-mldsa44-ed25519@openssh.com`) are recognised, but they are still Internet-Drafts. OpenSSH 10.6 uses `ssh-mldsa44-ed25519` (ML-DSA-44 with Ed25519) by default; versions 10.4 and 10.5 call the same key `ssh-mldsa44-ed25519@openssh.com`, and only use it if `HostKeyAlgorithms` lists it. Under either name, when a server offers it, the scan runs a key exchange signed by that key and checks both halves of the signature. If that fails while a classical host key signs the same exchange, the finding `ssh-pq-host-key-unproven` is a FAIL and the key doesn't count. Tested against OpenSSH 10.5; the name of 10.6 against the test suite's own server. Its certificate form doesn't count, since the CA's own signature may be classical. Only these exact names count as post-quantum, for host keys and key exchange alike. The verdicts are the same as for TLS, with host keys in place of certificates. Which method a client ends up with depends on the client's own list: OpenSSH 10.0 and later put `mlkem768x25519-sha256` first, but vendors can change that.
 
 ### IKEv2 (IPsec VPNs)
 
@@ -114,7 +222,7 @@ Choosing ML-KEM in IKE_SA_INIT is only a claim: a gateway can choose it and then
 
     ./sslscan --pqc --fail-on=not-ready,inconclusive,p256-ca --targets=hosts.txt
 
-The conditions are `unreachable`; and with `--pqc`, `--ssh` or `--ike` a verdict (`not-ready`, `action-required` for that or worse, `not-post-quantum`, `inconclusive`), `fail` or `warn` for any finding that severe, a guidance id such as `cnsa-2.0` or `eu-acm-3.0` (TLS only; an unknown result counts as not met), or `overdue` when a `--policy` deadline has passed (TLS only), or a finding id such as `p256-ca`, which fails whenever that finding is reported as anything but a pass (some, such as `pq-authentication`, are only INFO). Finding ids apply to their own protocol: `ssh-*` ids to SSH servers, `ike-*` ids to IKEv2 responders, the others to TLS. `inconclusive` also covers hosts that can't be reached, and a run that tests no host at all always exits with 3. Exit code 1 means the command itself was wrong.
+The conditions are `unreachable`; and with `--pqc`, `--ssh` or `--ike` a verdict (`not-ready`, `action-required` for that or worse, `not-post-quantum`, `inconclusive`), `fail` or `warn` for any finding that severe, a guidance id such as `cnsa-2.0` or `eu-acm-3.0` (TLS only; an unknown result counts as not met), `overdue` when a `--policy` deadline has passed (TLS only), `regressed` when a host got worse than in the [`--baseline`](#what-changed) scan, or a finding id such as `p256-ca`, which fails whenever that finding is reported as anything but a pass (some, such as `pq-authentication`, are only INFO). Finding ids apply to their own protocol: `ssh-*` ids to SSH servers, `ike-*` ids to IKEv2 responders, the others to TLS. `inconclusive` also covers hosts that can't be reached, and a run that tests no host at all always exits with 3. Exit code 1 means the command itself was wrong.
 
 ### JSON output
 
@@ -132,7 +240,7 @@ The conditions are `unreachable`; and with `--pqc`, `--ssh` or `--ike` a verdict
     # Hosts that still accept old protocols (normal scan)
     ./sslscan --json --targets=hosts.txt | jq -r '.results[] | select(.protocols["TLSv1.0"] or .protocols["TLSv1.1"]) | .host'
 
-`results` has one entry for each host, in order. If `connected` is false, `errors` says why. A test that didn't run has no key, while one that found nothing has an empty list. Times are in UTC. `key.bits` is the real size of a certificate's key; for elliptic curves the XML gives half of that. A chain that doesn't verify has a `verify_error`. OCSP responses are shown as the server stapled them, with `verified` false: their signature is not checked. `format` will change if a later version breaks compatibility.
+`results` has one entry for each host, in order. If `connected` is false, `errors` says why. `protocol` is `tls`, `ssh` or `ike`. `summary` is there for a list of hosts, `comparison` with `--baseline`, and `fixes` in each host with `--fix`. A test that didn't run has no key, while one that found nothing has an empty list. Times are in UTC. `key.bits` is the real size of a certificate's key; for elliptic curves the XML gives half of that. A chain that doesn't verify has a `verify_error`. OCSP responses are shown as the server stapled them, with `verified` false: their signature is not checked. `format` will change if a later version breaks compatibility.
 
 ### CBOM and SARIF
 
@@ -142,9 +250,9 @@ The conditions are `unreachable`; and with `--pqc`, `--ssh` or `--ike` a verdict
 
 `--sarif=<file>` writes the FAIL findings as errors and the WARN ones as warnings in a [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) log, one rule for each finding id. It needs `--pqc`, `--ssh` or `--ike`. Each result points at the endpoint (`https://host:port/`, `ssh://host:port` or `ike://host:port`), not at a file, so tools that place results on source lines may show them without a location. Hosts that can't be reached are left out; use `--fail-on=unreachable` for those.
 
-Both accept `-` for stdout, if no other output uses it, and are written when the scan ends.
+Both accept `-` for stdout, if no other output uses it, and are written when the scan ends, as is `--html`.
 
-The policy is in `pqc.c`. `make check` runs its tests, using `python3` and the `openssl` (3.5 or later) command named by `OPENSSL`. `make fuzz` fuzzes the parsers of what servers send (TLS ServerHello, SSH KEXINIT and key exchange reply, IKEv2 response, HTTP headers) with AddressSanitizer and UBSan, for `FUZZ_SECONDS` (default 300); it needs a clang with libFuzzer, named by `FUZZ_CC`. `make analyze` runs the clang static analyzer over `sslscan.c` and `pqc.c` and fails on any report; the clang is named by `ANALYZE_CC` (default `FUZZ_CC`).
+The policy is in `pqc.c`. `make check` runs its tests, using `python3` and the `openssl` (3.5 or later) command named by `OPENSSL`. `make fuzz` fuzzes the parsers of what servers send (TLS ServerHello, SSH KEXINIT and key exchange reply, IKEv2 response, HTTP headers), of JSON files and of target lists, with AddressSanitizer and UBSan, for `FUZZ_SECONDS` (default 300); it needs a clang with libFuzzer, named by `FUZZ_CC`. `make analyze` runs the clang static analyzer over all of the source and fails on any report; the clang is named by `ANALYZE_CC` (default `FUZZ_CC`).
 
 ## Building
 
@@ -156,7 +264,7 @@ On Linux, distributions with OpenSSL 3.5 (Debian 13, for example) build with the
     make
     make check    # also needs python3 and openssl; tests against a real sshd if one is installed
 
-Older ones, such as Ubuntu 24.04 or Debian 12, have OpenSSL 3.0: `make static` downloads and builds OpenSSL 3.5 into the binary instead (it needs `git` and `perl`).
+Older ones, such as Ubuntu 24.04 or Debian 12, have OpenSSL 3.0: `make static` builds OpenSSL 3.5 and zlib into the binary instead (it needs `curl` and `perl`). Their sources are downloaded from GitHub and checked against the SHA-256 sums in `deps.mk`. A static binary uses the CA certificates of the system it runs on; set `SSL_CERT_FILE` if it finds none.
 
 On macOS, with OpenSSL from MacPorts:
 

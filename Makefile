@@ -26,7 +26,7 @@ else
 	PREFIX ?= /usr
 endif
 
-SRCS      = sslscan.c pqc.c json.c export.c
+SRCS      = sslscan.c pqc.c json.c export.c targets.c workers.c baseline.c summary.c report.c fixes.c
 BINDIR    = $(PREFIX)/bin
 MANDIR    = $(PREFIX)/share/man
 MAN1DIR   = $(MANDIR)/man1
@@ -200,7 +200,24 @@ check: sslscan
 	./tests/test_json
 	$(CC) -std=gnu11 ${WARNINGS} -g -fsanitize=address,undefined -o tests/test_export export.c json.c pqc.c tests/test_export.c
 	./tests/test_export
+	$(CC) -std=gnu11 ${WARNINGS} -g -fsanitize=address,undefined -o tests/test_targets targets.c tests/test_targets.c
+	./tests/test_targets
+	$(CC) -std=gnu11 ${WARNINGS} -g -fsanitize=address,undefined -o tests/test_workers workers.c tests/test_workers.c
+	./tests/test_workers
+	$(CC) -std=gnu11 ${WARNINGS} -g -fsanitize=address,undefined -o tests/test_baseline baseline.c summary.c json.c pqc.c tests/test_baseline.c
+	./tests/test_baseline
+	$(CC) -std=gnu11 ${WARNINGS} -g -fsanitize=address,undefined -o tests/test_summary summary.c json.c pqc.c tests/test_summary.c
+	./tests/test_summary
+	$(CC) -std=gnu11 ${WARNINGS} -g -fsanitize=address,undefined -o tests/test_report report.c json.c pqc.c tests/test_report.c
+	mkdir -p tests/report_html
+	./tests/test_report tests/report_sample.json tests/report_html
+	python3 tests/check_report.py tests/report_html/*.html
+	$(CC) -std=gnu11 ${WARNINGS} -g -fsanitize=address,undefined -o tests/test_fixes fixes.c json.c pqc.c tests/test_fixes.c
+	./tests/test_fixes
+	python3 tests/test_fixes_config.py
 	python3 tests/test_json_scan.py
+	python3 tests/test_parallel.py
+	python3 tests/test_fleet.py
 	-$(CC) -o tests/quic_server ${LDFLAGS} ${CFLAGS} ${CPPFLAGS} tests/quic_server.c ${LIBS} # Needs OpenSSL 3.5's QUIC server; the test is skipped without it.
 	./tests/test_pqc_scan.sh
 
@@ -214,6 +231,10 @@ fuzz:
 	$(FUZZ_CC) -std=gnu11 -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -o tests/fuzz_json tests/fuzz_json.c json.c
 	mkdir -p tests/fuzz_corpus_json
 	./tests/fuzz_json -max_len=4096 -max_total_time=$(FUZZ_SECONDS) tests/fuzz_corpus_json
+	$(FUZZ_CC) -std=gnu11 -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -o tests/fuzz_targets tests/fuzz_targets.c targets.c
+	mkdir -p tests/fuzz_corpus_targets
+	cp tests/nmap/* tests/fuzz_corpus_targets
+	./tests/fuzz_targets -max_len=8192 -dict=tests/fuzz_targets.dict -max_total_time=$(FUZZ_SECONDS) tests/fuzz_corpus_targets
 
 # Runs the clang static analyzer; any report fails the build.
 ANALYZE_CC ?= $(FUZZ_CC)
@@ -221,7 +242,8 @@ analyze:
 	for f in $(SRCS); do $(ANALYZE_CC) --analyze -Xclang -analyzer-werror $(CFLAGS) $(CPPFLAGS) $(DEFINES) -o /dev/null $$f || exit 1; done
 
 clean:
-	rm -f sslscan tests/test_pqc tests/test_json tests/test_export tests/quic_server tests/fuzz_pqc tests/fuzz_json
+	rm -f sslscan tests/test_pqc tests/test_json tests/test_export tests/test_baseline tests/test_summary tests/test_report tests/test_fixes tests/test_targets tests/test_workers tests/quic_server tests/fuzz_pqc tests/fuzz_json tests/fuzz_targets
+	rm -rf tests/report_html
 
 realclean: clean
 	if [ -d openssl ]; then ( rm -rf openssl ); fi;
