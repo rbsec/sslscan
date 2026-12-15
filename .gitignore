@@ -20,6 +20,9 @@ openssl/
 # custom zlib build for Windows
 zlib_mingw/
 
+# custom zlib build for releases
+zlib/
+
 # other stuff
 *.zip
 *.sig

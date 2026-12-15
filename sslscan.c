@@ -89,6 +89,7 @@
     #define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
   #endif
 #else
+  #include <dirent.h>
   #include <netdb.h>
   #include <sys/socket.h>
   #include <sys/select.h>
@@ -7478,6 +7479,61 @@ static void pqcDescribeSession(SSL *ssl, struct pqc_session *session) {
   }
 }
 
+static int trust_store_found = 0;
+
+#ifndef _WIN32
+/* Whether the directories (separated by colons) hold certificates under the names that OpenSSL looks for, such as 5ad8a5d6.0. */
+static int hasHashedCerts(const char *dirs) {
+  int found = 0;
+  char *copy = strdup(dirs), *state = NULL;
+  for (char *dir = copy ? strtok_r(copy, ":", &state) : NULL; dir != NULL && !found; dir = strtok_r(NULL, ":", &state)) {
+    DIR *d = opendir(dir);
+    struct dirent *entry;
+    while (d != NULL && !found && (entry = readdir(d)) != NULL)
+      found = strspn(entry->d_name, "0123456789abcdef") == 8 && entry->d_name[8] == '.' && isdigit((unsigned char)entry->d_name[9]);
+    if (d != NULL)
+      closedir(d);
+  }
+  free(copy);
+  return found;
+}
+#endif
+
+/* Returns the CA certificates of this system, which are loaded once, and sets trust_store_found.  SSL_CERT_FILE and
+   SSL_CERT_DIR come first.  The directory compiled into OpenSSL is not enough: in a released binary, it's the build's. */
+static X509_STORE *trustStore(void) {
+  static X509_STORE *store = NULL;
+  const char *file = getenv("SSL_CERT_FILE"), *dir = getenv("SSL_CERT_DIR");
+
+  if (store != NULL || (store = X509_STORE_new()) == NULL)
+    return store;
+#ifdef _WIN32
+  /* OpenSSL's own directory is never used: any user might be able to create it. */
+  if (file != NULL && X509_STORE_load_file(store, file))
+    trust_store_found = 1;
+  if (dir != NULL && X509_STORE_load_path(store, dir))
+    trust_store_found = 1;
+  if (file == NULL && dir == NULL)
+    trust_store_found = X509_STORE_load_store(store, "org.openssl.winstore://");
+#else
+  /* Only directories that only root can write to. */
+  static const char *const bundles[] = {
+    "/etc/ssl/certs/ca-certificates.crt",                /* Debian, Ubuntu, Arch, Alpine, and the container image */
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", /* Fedora, RHEL */
+    "/etc/pki/tls/certs/ca-bundle.crt",                  /* Older RHEL, Amazon Linux */
+    "/etc/ssl/ca-bundle.pem",                            /* SUSE */
+    "/etc/ssl/cert.pem",                                 /* macOS, BSD */
+    NULL};
+
+  X509_STORE_set_default_paths(store); /* Reads both variables. */
+  trust_store_found = sk_X509_OBJECT_num(X509_STORE_get0_objects(store)) > 0 || hasHashedCerts(dir ? dir : X509_get_default_cert_dir());
+  for (int i = 0; bundles[i] != NULL && file == NULL && dir == NULL && !trust_store_found; i++)
+    trust_store_found = X509_STORE_load_file(store, bundles[i]);
+#endif
+  ERR_clear_error();
+  return store;
+}
+
 /* Builds the chain to a root in the local trust store without checking dates.  Returns NULL if there is no such chain. */
 static STACK_OF(X509) *pqcBuildChainIgnoringTime(SSL_CTX *ctx, X509 *leaf, STACK_OF(X509) *untrusted) {
   STACK_OF(X509) *chain = NULL;
@@ -7522,7 +7578,7 @@ static enum pqc_reply pqcFetchChainOnce(struct sslCheckOptions *options, const s
     goto done;
 
   /* The local trust store supplies the root, which servers normally don't send. */
-  SSL_CTX_set_default_verify_paths(ctx);
+  SSL_CTX_set1_cert_store(ctx, trustStore());
 
   /* loadCerts() works on options->ctx. */
   options->ctx = ctx;
@@ -8394,6 +8450,10 @@ int testPQC(struct sslCheckOptions *options) {
       !options->starttls_smtp && !options->starttls_mysql && !options->starttls_xmpp && !options->starttls_psql)
     pqcReadSoftware(options, &facts->software);
   bs_free(&tls13_ciphers);
+
+  trustStore();
+  if (!trust_store_found)
+    printf_error("No CA certificates found, so every certificate chain will show as not trusted. Set SSL_CERT_FILE to a file with CA certificates.");
 
   /* Servers can hold several certificates and choose by the client's signature algorithms. */
 #define SIGALGS_CNSA1 "ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384"
