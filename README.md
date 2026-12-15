@@ -51,6 +51,14 @@ Each [release](https://github.com/sourcefrenchy/sslscan-pqc/releases) has binari
 
 The attestation proves that GitHub built the file from this repository. The macOS binaries (macOS 11 or later) are signed with a Developer ID and notarized by Apple; a Mac that runs a download for the first time needs to be online to check that. The Windows binary is not signed, and has no `--parallel`.
 
+> [!NOTE]
+> **Yes, we see the irony.** This tool tells you off for classical cryptography, and then arrives signed with RSA-2048 (Apple's notarization), Ed25519 (the git tag) and ECDSA (GitHub's attestation). Our own release would get a stern `[INFO]` from our own scanner. Apple and GitHub don't offer us anything post-quantum yet, so we bring our own: releases after 2.2.4-pqc5 also carry an ML-DSA-87 signature. Practise what you scan.
+
+To check that signature, which covers all files through `SHA256SUMS`, use OpenSSL 3.5 or later and [`release-key.pem`](release-key.pem) from this repository:
+
+    gh release download <version> -R sourcefrenchy/sslscan-pqc -p 'SHA256SUMS*'
+    openssl pkeyutl -verify -rawin -pubin -inkey release-key.pem -in SHA256SUMS -sigfile SHA256SUMS.mldsa87
+
 Or run the container image, for x64 and arm64:
 
     docker run --rm ghcr.io/sourcefrenchy/sslscan-pqc:2.2.4-pqc5 --pqc example.com

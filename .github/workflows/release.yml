@@ -369,9 +369,59 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # A post-quantum signature of SHA256SUMS, and so of all files.  tools/setup_pq_signing.sh makes the key; from the
+  # commit that adds release-key.pem, its public half, a release needs the signature.
+  sign-checksums:
+    needs: collect
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release-signing' || '' }}
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release
+      - name: look for the public key
+        id: key
+        env:
+          MAY_SIGN: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') }}
+        run: |
+          if [ "$MAY_SIGN" = true ] && [ -f release-key.pem ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::There is no post-quantum signature: no release-key.pem, or neither master nor a release tag."
+          fi
+      - name: sign SHA256SUMS with ML-DSA-87
+        if: steps.key.outputs.signed == 'true'
+        env:
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+          RELEASE: ${{ runner.temp }}/release
+        run: |
+          umask 077
+          key=$RUNNER_TEMP/release-key-private.pem
+          trap 'rm -f "${key:?}"' EXIT
+          printf '%s\n' "${RELEASE_KEY:?There is no secret RELEASE_KEY}" > "$key"
+          mkdir signature
+          openssl pkeyutl -sign -rawin -inkey "$key" -in "$RELEASE/SHA256SUMS" -out signature/SHA256SUMS.mldsa87
+          openssl pkey -pubin -in release-key.pem -noout -text | grep -x 'ML-DSA-87 Public-Key:'
+          openssl pkeyutl -verify -rawin -pubin -inkey release-key.pem -in "$RELEASE/SHA256SUMS" -sigfile signature/SHA256SUMS.mldsa87
+          chmod 644 signature/SHA256SUMS.mldsa87
+      - if: steps.key.outputs.signed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signature
+          path: signature/
+          if-no-files-found: error
+
   publish-image:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [prepare, collect]
+    needs: [prepare, collect, sign-checksums]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -417,7 +467,7 @@ jobs:
 
   publish-release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [prepare, collect, publish-image]
+    needs: [prepare, collect, sign-checksums, publish-image]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -435,6 +485,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: notes
+      - if: needs.sign-checksums.outputs.signed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signature
+          path: dist
       - name: check the files
         run: cd dist && sha256sum --check --strict SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
