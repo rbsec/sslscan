@@ -33,6 +33,8 @@ tests/*.dSYM/
 tests/quic_server
 tests/fuzz_pqc
 tests/fuzz_corpus/
+tests/fuzz_json
+tests/fuzz_corpus_json/
 crash-*
 leak-*
 timeout-*

@@ -70,8 +70,83 @@ static void test_reading(void) {
   json_free(o);
 }
 
+/* Parses text and writes it out again. */
+static void test_parse(const char *text, size_t len, const char *want) {
+  char err[128] = "", got[4096] = "";
+  struct json *node = json_parse(text, len, err, sizeof(err));
+  if (want == NULL) {
+    EXPECT(node == NULL && err[0] != '\0');
+  } else if (node == NULL) {
+    fprintf(stderr, "not parsed: %s: %s\n", text, err);
+    failures++;
+  } else {
+    FILE *f = tmpfile();
+    json_write(f, node, 0);
+    rewind(f);
+    got[fread(got, 1, sizeof(got) - 1, f)] = '\0';
+    fclose(f);
+    if (strcmp(got, want) != 0) {
+      fprintf(stderr, "parsed %s: got %s, want %s\n", text, got, want);
+      failures++;
+    }
+  }
+  json_free(node);
+}
+#define GOOD(text, want) test_parse(text, sizeof(text) - 1, want)
+#define BAD(text) test_parse(text, sizeof(text) - 1, NULL)
+
+static void test_parsing(void) {
+  GOOD(" {\"a\" : [1,-2 , 0], \"b\":{}, \"c\":null,\"d\":true,\"e\":false}\n",
+       "{\n  \"a\": [\n    1,\n    -2,\n    0\n  ],\n  \"b\": {},\n  \"c\": null,\n  \"d\": true,\n  \"e\": false\n}");
+  GOOD("\"\\\"\\\\\\/\\n\\u0041\\u00e9\\ud83d\\udd12\"", "\"\\\"\\\\/\\nA\xc3\xa9\xf0\x9f\x94\x92\"");
+  GOOD("\"a\\u0000b\"", "\"a\\u0000b\"");
+  GOOD("[]", "[]");
+  GOOD("-0", "0");
+  BAD(""); BAD(" "); BAD("{"); BAD("["); BAD("[1,]"); BAD("{\"a\":1,}"); BAD("{\"a\"}"); BAD("{a:1}"); BAD("[1 2]"); BAD("[1]]");
+  BAD("01"); BAD("-"); BAD("1.5"); BAD("1e3"); BAD("99999999999999999999999"); BAD("+1"); BAD("nul"); BAD("truex");
+  BAD("\"a"); BAD("\"a\\\""); BAD("\"\\x\""); BAD("\"\\u12\""); BAD("\"\\ud800\""); BAD("\"\\udc00\""); BAD("\"\\ud800\\u0041\"");
+  BAD("\"a\nb\""); BAD("\"\xff\""); BAD("\"\xc3\""); BAD("{\"a\":1,\"a\":2}"); BAD("{\"a\\u0000\":1}"); BAD("1\0");
+
+  /* The limits. */
+  char deep[2 * JSON_MAX_DEPTH + 3];
+  for (int extra = 0; extra < 2; extra++) {
+    int n = JSON_MAX_DEPTH + extra;
+    char err[128];
+    memset(deep, '[', (size_t)n);
+    memset(deep + n, ']', (size_t)n);
+    struct json *node = json_parse(deep, 2 * (size_t)n, err, sizeof(err));
+    EXPECT((node != NULL) == !extra);
+    json_free(node);
+  }
+  struct json *o = json_new_object();
+  for (int i = 0; i <= JSON_MAX_MEMBERS; i++) {
+    char key[16], err[128];
+    snprintf(key, sizeof(key), "k%d", i);
+    json_add_int(o, key, i);
+    if (i < JSON_MAX_MEMBERS - 1)
+      continue;
+    FILE *f = tmpfile();
+    json_write(f, o, 0);
+    rewind(f);
+    struct json *node = json_read(f, err, sizeof(err));
+    fclose(f);
+    EXPECT((node != NULL) == (i < JSON_MAX_MEMBERS));
+    json_free(node);
+  }
+  json_free(o);
+
+  struct json *list = json_new_array();
+  json_append(list, json_new_object());
+  json_append(list, json_new_array());
+  json_append(list, NULL);
+  json_append(NULL, json_new_object());
+  CHECK(list, "[\n  {},\n  []\n]");
+  json_free(list);
+}
+
 int main(void) {
   test_reading();
+  test_parsing();
   struct json *o = json_new_object();
   CHECK(o, "{}");
   json_add_int(o, "n", -5);
