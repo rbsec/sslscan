@@ -78,6 +78,7 @@
 #define printf_verbose(format, ...) if (options->verbose) printf(format, ##__VA_ARGS__)
 
 #define printf_error(format, ...) do { \
+    fflush(stdout); /* Or it would appear in the middle of a line when both go to one file. */ \
     if (!xml_to_stdout) fprintf(stderr, "%sERROR: " format "%s\n", COL_RED, ##__VA_ARGS__, RESET); \
     printf_xml("  <error><![CDATA[" format "]]></error>\n", ##__VA_ARGS__); \
     json_add_format(options->json ? json_get_array(options->json, "errors") : options->jsonErrors, NULL, format, ##__VA_ARGS__); \

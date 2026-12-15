@@ -76,6 +76,8 @@ static int work(void *context, size_t job, FILE *xml, FILE *json) {
       case 7: close(fileno(json)); fputs("x", json); break; /* The write fails. */
       default: printf("fine"); break;
     }
+  if (strcmp(log->mode, "slow") == 0 && job == 0)
+    nap(30000);
   if (strcmp(log->mode, "stop") == 0 && job >= 3) {
     if (job == 3) {
       nap(300);
@@ -143,7 +145,7 @@ static struct log run(const char *mode, size_t count, int parallel, int *stopped
   memset(&log, 0, sizeof(log));
   log.mode = mode;
   log.parent = getpid();
-  struct worker_jobs jobs = {count, parallel, &log, needed, work, done};
+  struct worker_jobs jobs = {count, parallel, &log, needed, work, done, strcmp(mode, "slow") == 0 ? 1 : 0};
   int before = open_files();
   *stopped = workers_run(&jobs, unfinished);
   EXPECT(open_files() == before);
@@ -187,6 +189,10 @@ int main(void) {
 
   log = run("fail", 10, 4, &stopped, &unfinished);
   EXPECT(stopped == 0 && log.ok == 2 && log.failed == 8);
+
+  /* A job that never ends doesn't hold up the others for ever. */
+  log = run("slow", 3, 2, &stopped, &unfinished);
+  EXPECT(stopped == 0 && log.ok == 2 && log.failed == 1 && strstr(log.problem, "took too long") != NULL);
 
   /* More workers than the open files allow: fewer run at once, and nothing is lost. */
   struct rlimit old, low;

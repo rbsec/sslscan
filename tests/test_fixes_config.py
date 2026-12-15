@@ -230,7 +230,7 @@ class FixesTest(unittest.TestCase):
         built_in = self.run_ok(HTTPD, "-l")
         load = "".join(f"LoadModule {name}_module {modules}/mod_{name}.so\n" for name in ("mpm_prefork", "unixd", "authz_core", "ssl")
                        if (modules / f"mod_{name}.so").exists() and f"mod_{name}.c" not in built_in and f"{name}.c" not in built_in)
-        poor = "SSLProtocol all\nSSLCipherSuite ALL:!ADH:!AECDH\n"
+        poor = "SSLProtocol all +TLSv1 +TLSv1.1\nSSLCipherSuite ALL:!ADH:!AECDH\n"
 
         def configure(snippet):  # Uses the 'poor' of the moment.
             conf.write_text(f"ServerRoot {self.dir}\nServerName localhost\nPidFile {self.dir}/httpd.pid\nErrorLog {self.dir}/error_log\n"
@@ -241,10 +241,10 @@ class FixesTest(unittest.TestCase):
             self.run_ok(HTTPD, "-t", "-f", conf)
 
         # OpenSSL needs this to accept TLSv1.0.  LibreSSL doesn't have it, and accepts it anyway.
-        lax = poor.replace("!AECDH", "!AECDH:@SECLEVEL=0")
-        configure(lax)
+        self.certificate()
+        configure(poor + "SSLOpenSSLConfCmd MinProtocol TLSv1\n")  # LibreSSL's httpd doesn't know this command.
         if subprocess.run([HTTPD, "-t", "-f", conf], capture_output=True, timeout=60).returncode == 0:
-            poor = lax
+            poor = poor.replace("!AECDH", "!AECDH:@SECLEVEL=0") + "SSLOpenSSLConfCmd Groups X25519:P-256\n"
 
         def adapt(config):
             """Leaves out what this httpd can't do, such as that of macOS, which has LibreSSL and neither TLSv1.3 nor groups."""

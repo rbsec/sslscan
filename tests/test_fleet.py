@@ -104,6 +104,14 @@ class FleetTest(unittest.TestCase):
             self.assertIn("1 host regressed", r.stderr)
             self.assertIn("X25519MLKEM768", r.stdout[r.stdout.index("Regressed:"):])
             self.fleet(f"--baseline={before}", code=0)  # Only a difference, unless --fail-on asks for more.
+            # Running it again must not pass, by comparing with the results that were bad.
+            rolling, new = self.dir / "gate.json", self.dir / "gate.json.new"
+            rolling.write_bytes(before.read_bytes())
+            for _ in range(2):
+                r = self.fleet(f"--baseline={rolling}", f"--json={self.dir}/./gate.json", "--fail-on=regressed", code=3)
+                self.assertIn("keeps the earlier results", r.stderr)
+                self.assertEqual(rolling.read_bytes(), before.read_bytes())
+                self.assertIn("comparison", json.loads(new.read_text()))
             hosts = {h["port"]: h["change"] for h in json.loads(after.read_text())["comparison"]["hosts"]}
             self.assertEqual(hosts[self.good], "regressed")
             self.check_html(html)
@@ -158,6 +166,38 @@ class FleetTest(unittest.TestCase):
         self.scan("--pqc", f"--targets={self.dir / 'empty'}", f"--baseline={base}", f"--json={base}")
         self.assertEqual(base.read_text(), earlier)
 
+    def test_crashed_scan_keeps_the_baseline(self):
+        base = self.dir / "crash.json"
+        self.fleet(f"--json={base}")
+        earlier = base.read_text()
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            (self.dir / "crash").write_text(f"127.0.0.1:{silent.getsockname()[1]}\n")
+            p = subprocess.Popen([SSLSCAN, "--no-colour", "--pqc", "--timeout=60", f"--targets={self.dir / 'crash'}", "--parallel=2", f"--baseline={base}",
+                                  f"--json={base}"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            time.sleep(2)
+            for line in subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True).stdout.splitlines():
+                if line.split()[1] == str(p.pid):
+                    os.kill(int(line.split()[0]), signal.SIGKILL)
+            err = p.communicate(timeout=30)[1]
+        self.assertEqual(p.returncode, 1, err)
+        self.assertEqual(base.read_text(), earlier)
+
+    def test_gate_sees_what_was_not_scanned(self):
+        base = self.dir / "all.json"
+        self.fleet(f"--json={base}")
+        host = f"127.0.0.1:{self.good}"
+        self.assertIn("2 hosts of", self.scan("--pqc", f"--baseline={base}", "--fail-on=regressed,removed", host, code=3).stderr)
+        self.scan("--pqc", f"--baseline={base}", "--fail-on=regressed", host)
+        (self.dir / "skips").write_text(f"127.0.0.1:{self.closed}\nssh://127.0.0.1\n")
+        self.assertIn("skipped", self.scan("--starttls-smtp", "--fail-on=not-ready", "--pqc", f"--targets={self.dir / 'skips'}", code=3).stderr)
+        self.scan("--pqc", "--fail-on=not-ready", "--xml=/nonexistent/x.xml", host, code=1)
+        # nmap was stopped before it finished.
+        cut = self.dir / "cut.gnmap"
+        cut.write_text(f"# Nmap 7.95 scan initiated as: nmap -sV -oG cut.gnmap 127.0.0.1\nHost: 127.0.0.1 ()\tPorts: {self.good}/open/tcp//ssl|http///\n")
+        earlier = base.read_text()
+        self.scan("--pqc", f"--nmap={cut}", f"--baseline={base}", f"--json={base}", code=1)
+        self.assertEqual(base.read_text(), earlier)
+
     def test_starttls_gets_no_web_server_config(self):
         r = self.scan("--pqc", "--rdp", "--fix", "--json", f"127.0.0.1:{self.closed}")
         host = json.loads(r.stdout)["results"][0]
@@ -172,6 +212,7 @@ class FleetTest(unittest.TestCase):
         base.write_text('{"format": 1, "results": []}')
         host = f"127.0.0.1:{self.good}"
         self.assertIn("overwrite", self.scan("--pqc", f"--baseline={base}", f"--html={base}", host, code=1).stderr)
+        self.assertIn("overwrite", self.scan("--pqc", f"--baseline={base}", f"--html={self.dir}/./mistakes.json", host, code=1).stderr)
         self.assertEqual(base.read_text(), '{"format": 1, "results": []}')
         self.assertIn("--baseline", self.scan("--pqc", "--fail-on=regressed", host, code=1).stderr)
         self.assertIn("--fix", self.scan("--fix", host, code=1).stderr)

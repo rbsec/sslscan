@@ -189,7 +189,10 @@ static void finish(struct pool *pool, struct slot *slot, int lost, int status) {
     fail(job, "its process was lost", 0);
   else if (WIFSIGNALED(status)) {
     char what[64];
-    snprintf(what, sizeof(what), "its process was killed by signal %d", WTERMSIG(status));
+    if (WTERMSIG(status) == SIGALRM)
+      snprintf(what, sizeof(what), "it took too long");
+    else
+      snprintf(what, sizeof(what), "its process was killed by signal %d", WTERMSIG(status));
     fail(job, what, 0);
   } else if (WEXITSTATUS(status) == EXIT_WRITE)
     fail(job, "its output could not be written to a temporary file", 0);
@@ -261,6 +264,14 @@ static void run_child(struct pool *pool, struct slot *slot, size_t job) {
   signal(SIGTERM, SIG_DFL);
   signal(SIGCHLD, SIG_DFL);
   sigprocmask(SIG_SETMASK, &pool->old_mask, NULL);
+  if (pool->jobs->limit > 0) {
+    sigset_t alarm_only;
+    sigemptyset(&alarm_only);
+    sigaddset(&alarm_only, SIGALRM);
+    signal(SIGALRM, SIG_DFL);
+    sigprocmask(SIG_UNBLOCK, &alarm_only, NULL);
+    alarm(pool->jobs->limit);
+  }
 
   /* Leave room for the sockets of the scan. */
   close(pool->spool);
@@ -448,7 +459,7 @@ int workers_run(const struct worker_jobs *jobs, size_t *unfinished) {
   return stopped;
 }
 
-void worker_copy(const struct worker_output *output, enum worker_stream stream, FILE *to) {
+int worker_copy(const struct worker_output *output, enum worker_stream stream, FILE *to) {
   char buffer[65536];
   off_t at = output->start[stream], left = output->length[stream];
 
@@ -456,12 +467,13 @@ void worker_copy(const struct worker_output *output, enum worker_stream stream, 
     ssize_t n = read_some(output->fd, buffer, left < (off_t)sizeof(buffer) ? (size_t)left : sizeof(buffer), at);
     if (n <= 0) {
       fprintf(stderr, "ERROR: Could not read back the output of a process.\n");
-      return;
+      return 0;
     }
     fwrite(buffer, 1, (size_t)n, to);
     at += n;
     left -= n;
   }
+  return 1;
 }
 
 char *worker_text(const struct worker_output *output, enum worker_stream stream, size_t max, size_t *len) {

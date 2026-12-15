@@ -265,6 +265,7 @@ static void test_gate_parse(void) {
   CHECK(pqc_gate_parse("unreachable", &g, err, sizeof(err)));
   CHECK(!pqc_gate_needs_pqc(&g));
   CHECK(pqc_gate_parse("regressed", &g, err, sizeof(err)) && g.regressed && !pqc_gate_needs_pqc(&g)); /* Also for normal scans. */
+  CHECK(pqc_gate_parse("removed", &g, err, sizeof(err)) && g.removed && !g.regressed && !pqc_gate_needs_pqc(&g));
   CHECK(!pqc_gate_parse("not-ready,cnsa-3.0", &g, err, sizeof(err)));
   CHECK(strstr(err, "cnsa-3.0") != NULL);
   CHECK(!pqc_gate_parse("", &g, err, sizeof(err)));

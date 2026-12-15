@@ -35,6 +35,7 @@ struct worker_jobs {
   int (*work)(void *context, size_t job, FILE *xml, FILE *json);
   /* Called in the parent, once for each job, in order. */
   void (*done)(void *context, size_t job, const struct worker_result *result);
+  unsigned limit; /* Seconds that a job may take before it counts as failed, or 0: a server can answer forever. */
 };
 
 #ifndef _WIN32
@@ -45,8 +46,8 @@ struct worker_jobs {
  */
 int workers_run(const struct worker_jobs *jobs, size_t *unfinished);
 
-/* Copies what the job wrote to one of its streams. */
-void worker_copy(const struct worker_output *output, enum worker_stream stream, FILE *to);
+/* Copies what the job wrote to one of its streams.  Returns 0 if it can't all be read back. */
+int worker_copy(const struct worker_output *output, enum worker_stream stream, FILE *to);
 /* Returns it, to be freed by the caller, or NULL if it can't be read or is larger than 'max'. */
 char *worker_text(const struct worker_output *output, enum worker_stream stream, size_t max, size_t *len);
 #endif

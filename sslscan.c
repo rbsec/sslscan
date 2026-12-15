@@ -3966,6 +3966,8 @@ static void jsonWriteHost(struct sslCheckOptions *options) {
 static const char *json_replaces = NULL;
 static char *json_new_path = NULL;
 static int scan_complete = 0;
+static const char *json_keep = "Not every host was scanned"; /* Why the earlier results must stay, or NULL. */
+static int list_incomplete = 0; /* The nmap file ends early, so hosts may be missing. */
 static int output_failed = 0; /* An output file is missing or incomplete, so the run must not pass. */
 
 /* Completes the JSON file.  This also runs on exit(), so that the file is valid even then. */
@@ -4000,11 +4002,12 @@ static void jsonFinish(void) {
   }
   if (json_replaces != NULL) {
 #ifdef _WIN32
-    if (scan_complete && !failed)
+    if (json_keep == NULL && !failed)
       remove(json_replaces); /* rename() doesn't replace files there. */
 #endif
-    if (!scan_complete || failed) {
-      fprintf(stderr, "Not every host was scanned, so %s keeps the earlier results. The new ones are in %s.\n", json_replaces, json_new_path);
+    if (json_keep != NULL || failed) {
+      fprintf(stderr, "%s, so %s keeps the earlier results. The new ones are in %s.\n", json_keep ? json_keep : "The results could not be written", json_replaces,
+              json_new_path);
     } else if (rename(json_new_path, json_replaces) != 0) {
       fprintf(stderr, "ERROR: Could not replace %s. The new results are in %s.\n", json_replaces, json_new_path);
       output_failed = 1;
@@ -4014,8 +4017,23 @@ static void jsonFinish(void) {
   }
 }
 
-static void jsonStart(struct sslCheckOptions *options, const char *path, const char *baseline) {
-  if (baseline != NULL && strcmp(path, baseline) == 0) {
+/* Whether two paths name the same file, such as a.json and ./a.json.  "-" is STDOUT. */
+static int sameFile(const char *a, const char *b) {
+  if (strcmp(a, b) == 0)
+    return 1;
+  if (strcmp(a, "-") == 0 || strcmp(b, "-") == 0)
+    return 0;
+#ifdef _WIN32
+  char full_a[_MAX_PATH], full_b[_MAX_PATH];
+  return _fullpath(full_a, a, sizeof(full_a)) != NULL && _fullpath(full_b, b, sizeof(full_b)) != NULL && _stricmp(full_a, full_b) == 0;
+#else
+  struct stat stat_a, stat_b;
+  return stat(a, &stat_a) == 0 && stat(b, &stat_b) == 0 && S_ISREG(stat_a.st_mode) && stat_a.st_dev == stat_b.st_dev && stat_a.st_ino == stat_b.st_ino;
+#endif
+}
+
+static void jsonStart(struct sslCheckOptions *options, const char *path, int replaces_baseline) {
+  if (replaces_baseline) {
     size_t size = strlen(path) + sizeof(".new");
     if ((json_new_path = malloc(size)) == NULL) {
       printf_error("Out of memory.");
@@ -4200,6 +4218,10 @@ static void targetProblem(struct sslCheckOptions *options, const struct target *
   printf_error("%s", target->problem);
   if (target->fatal)
     exit(1);
+  if (options->gate != NULL) {
+    fprintf(stderr, "--fail-on: a line of the list of targets was skipped\n");
+    options->gate_failed = true;
+  }
 }
 
 static int scans_failed = 0; /* With --parallel: hosts whose process crashed or exited.  The run must not pass. */
@@ -4260,9 +4282,11 @@ static void parallelHostDone(void *context, size_t job, const struct worker_resu
     }
     free(text);
   }
-  worker_copy(result->output, WORKER_STDOUT, stdout);
+  if (!worker_copy(result->output, WORKER_STDOUT, stdout))
+    output_failed = 1;
   fflush(stdout);
-  worker_copy(result->output, WORKER_STDERR, stderr);
+  if (!worker_copy(result->output, WORKER_STDERR, stderr))
+    output_failed = 1;
   if (problem != NULL) {
     /* Its XML may end anywhere, so only the error goes there. */
     scans_failed++;
@@ -4271,8 +4295,8 @@ static void parallelHostDone(void *context, size_t job, const struct worker_resu
     if (options->gate != NULL)
       gateFailed(options, "the scan did not finish");
   } else {
-    if (options->xmlOutput != NULL)
-      worker_copy(result->output, WORKER_XML, options->xmlOutput);
+    if (options->xmlOutput != NULL && !worker_copy(result->output, WORKER_XML, options->xmlOutput))
+      output_failed = 1;
     if (result->value)
       options->gate_failed = true; /* Its process said why. */
   }
@@ -4287,7 +4311,8 @@ static int testTargets(struct sslCheckOptions *options, const struct target_list
 #ifndef _WIN32
   if (parallel > 1) {
     struct parallelScan scan = {options, targets};
-    struct worker_jobs jobs = {targets->count, parallel, &scan, parallelNeeded, parallelScanHost, parallelHostDone};
+    struct worker_jobs jobs = {targets->count, parallel, &scan, parallelNeeded, parallelScanHost, parallelHostDone,
+                               3600 + options->sleep}; /* --sleep is in milliseconds, and a scan makes less than 1000 connections. */
     size_t unfinished;
     int stopped = workers_run(&jobs, &unfinished);
     if (stopped)
@@ -4320,7 +4345,7 @@ static void fleetFinish(struct sslCheckOptions *options, int several) {
   if (fleet.baseline != NULL && !scan_complete) {
     /* Every host that wasn't scanned would show as removed. */
     seriousError(options, "No comparison with the --baseline file, as not every host was scanned.");
-    if (options->gate != NULL && options->gate->regressed)
+    if (options->gate != NULL && (options->gate->regressed || options->gate->removed))
       options->gate_failed = true;
   } else if (fleet.baseline != NULL) {
     fleet.comparison = baseline_compare(json_member(fleet.baseline, "results"), fleet.results);
@@ -4328,10 +4353,21 @@ static void fleetFinish(struct sslCheckOptions *options, int several) {
       putchar('\n');
       baseline_print(stdout, fleet.comparison, colour);
     }
-    long regressions = json_int(json_member(fleet.comparison, "regressions"), -1);
+    long regressions = json_int(json_member(fleet.comparison, "regressions"), -1), removed = 0;
+    for (const struct json *h = json_first(json_member(fleet.comparison, "hosts")); h != NULL; h = json_next(h)) {
+      const char *change = json_string(json_member(h, "change"));
+      removed += change != NULL && strcmp(change, "removed") == 0;
+    }
+    /* The earlier results stay, so that running the scan again doesn't pass just because it compares with the bad ones. */
     if (options->gate != NULL && options->gate->regressed && regressions != 0) {
       options->gate_failed = true;
+      json_keep = "A host regressed";
       fprintf(stderr, "--fail-on: %ld host%s regressed since the --baseline scan\n", regressions, regressions == 1 ? "" : "s");
+    }
+    if (options->gate != NULL && options->gate->removed && removed != 0) {
+      options->gate_failed = true;
+      json_keep = "A host is missing";
+      fprintf(stderr, "--fail-on: %ld host%s of the --baseline scan %s not scanned this time\n", removed, removed == 1 ? "" : "s", removed == 1 ? "was" : "were");
     }
   }
 
@@ -4393,6 +4429,7 @@ static int readTargets(struct sslCheckOptions *options, const char *path, int nm
     ok = 0;
   } else if (targets->incomplete) {
     seriousError(options, "The nmap file %s ends early, so some of its hosts may be missing.", path);
+    list_incomplete = 1;
     if (options->gate != NULL) {
       fprintf(stderr, "--fail-on: the list of targets is not complete\n");
       options->gate_failed = true;
@@ -5057,9 +5094,9 @@ int main(int argc, char *argv[])
         printf_error("--fix shows how to fix the findings of --pqc, --ssh or --ike, so it needs one of them.");
         exit(1);
     }
-    if (options->gate != NULL && options->gate->regressed && baselinePath == NULL && mode != mode_help && mode != mode_version)
+    if (options->gate != NULL && (options->gate->regressed || options->gate->removed) && baselinePath == NULL && mode != mode_help && mode != mode_version)
     {
-        printf_error("--fail-on=regressed compares with an earlier scan, so it needs --baseline.");
+        printf_error("--fail-on=regressed and removed compare with an earlier scan, so they need --baseline.");
         exit(1);
     }
     if (options->ssh && options->ike)
@@ -5095,13 +5132,13 @@ int main(int argc, char *argv[])
                 exit(1);
             }
             /* --json may replace the --baseline file, which is read first, so that each scan is compared with the last. */
-            if (baselinePath != NULL && paths[i] != NULL && i != 1 && strcmp(paths[i], baselinePath) == 0)
+            if (baselinePath != NULL && paths[i] != NULL && i != 1 && sameFile(paths[i], baselinePath))
             {
                 printf_error("%s would overwrite the --baseline file %s.", names[i], baselinePath);
                 exit(1);
             }
             for (int j = i + 1; j < 5; j++)
-                if (paths[i] != NULL && paths[j] != NULL && strcmp(paths[i], paths[j]) == 0)
+                if (paths[i] != NULL && paths[j] != NULL && sameFile(paths[i], paths[j]))
                 {
                     printf_error("%s and %s can't both write to %s.", names[i], names[j], strcmp(paths[i], "-") == 0 ? "STDOUT" : paths[i]);
                     exit(1);
@@ -5141,7 +5178,7 @@ int main(int argc, char *argv[])
             if (options->xmlOutput == NULL)
             {
                 printf_error("Could not open XML output file %s.", argv[xmlArg] + 6);
-                exit(0);
+                exit(1);
             }
         }
 
@@ -5178,7 +5215,7 @@ int main(int argc, char *argv[])
         }
     }
     if (jsonPath != NULL && (mode == mode_single || mode == mode_multiple))
-        jsonStart(options, jsonPath, baselinePath);
+        jsonStart(options, jsonPath, baselinePath != NULL && sameFile(jsonPath, baselinePath));
 
     // Build the list of ciphers missing from OpenSSL.
     findMissingCiphers();
@@ -5287,7 +5324,7 @@ int main(int argc, char *argv[])
             printf("                       unreachable, and with --pqc: not-ready, action-required,\n");
             printf("                       not-post-quantum, inconclusive, fail, warn, a guidance id\n");
             printf("                       such as cnsa-2.0 (fails unless met), overdue (a --policy deadline\n");
-            printf("                       has passed), or a finding id; and with --baseline: regressed\n");
+            printf("                       has passed), or a finding id; and with --baseline: regressed, removed\n");
             printf("  %s--help%s               Display the help text you are now reading\n\n", COL_GREEN, RESET);
             printf("%sExample:%s\n", COL_BLUE, RESET);
             printf("  %s%s 127.0.0.1%s\n", COL_GREEN, argv[0], RESET);
@@ -5323,9 +5360,16 @@ int main(int argc, char *argv[])
     if ((xmlArg > 0) && (mode != mode_help))
     {
         fprintf(options->xmlOutput, "</document>\n");
-        fclose(options->xmlOutput);
+        int failed = ferror(options->xmlOutput);
+        if (fclose(options->xmlOutput) != 0 || failed)
+        {
+            fprintf(stderr, "ERROR: Could not write all of the XML output.\n");
+            output_failed = 1;
+        }
     }
-    scan_complete = !stopped && !unusable && (mode == mode_single || targets_tested > 0);
+    scan_complete = !stopped && !unusable && !list_incomplete && (mode == mode_single || targets_tested > 0);
+    if (scan_complete && scans_failed == 0)
+        json_keep = NULL;
     fleetFinish(options, mode == mode_multiple);
     jsonFinish();
     exportFinish(); /* Here too, not only from atexit: options lives on this stack. */
@@ -5348,7 +5392,7 @@ int main(int argc, char *argv[])
 #endif
     if (options->gate_failed)
         return 3;
-    return stopped || unusable || scans_failed > 0 || output_failed ? 1 : 0;
+    return stopped || unusable || list_incomplete || scans_failed > 0 || output_failed ? 1 : 0;
 }
 
 int runSSLv2Test(struct sslCheckOptions *options) {
@@ -5766,6 +5810,7 @@ int bs_read_socket(bs *b, int s, size_t num_bytes) {
   int ret = -1, n = 0;
   unsigned int i = 0;
   size_t old_len = 0, bytes_read = 0;
+  const time_t deadline = time(NULL) + 30; /* The socket's timeout starts again with each byte. */
 
   if (b == NULL)
     return -1;
@@ -5780,6 +5825,11 @@ int bs_read_socket(bs *b, int s, size_t num_bytes) {
   /* Read in num_bytes from the socket and store it in the underlying buffer. */
   bytes_read = 0;
   while (bytes_read < num_bytes) {
+    if (time(NULL) > deadline) {
+      ret = ETIMEDOUT;
+      b->len += bytes_read;
+      goto err;
+    }
     n = recv(s, b->buf + b->len + bytes_read, num_bytes - bytes_read, 0);
     if (n <= 0) {
       /* errno is only set by a failed recv(); 0 means the peer closed the connection. */

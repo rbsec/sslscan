@@ -89,7 +89,7 @@ It also reports separately on published guidance: NCSC's post-quantum TLS profil
     ./sslscan --pqc --targets=hosts.txt --parallel=16 --json=results.json
     nmap -sV -oX scan.xml 192.0.2.0/24 && ./sslscan --pqc --nmap=scan.xml --parallel=16
 
-`--parallel=<n>` scans up to n hosts (1 to 64) at a time, each in a process of its own. The output is the same as without it, in the order of the list. If the scan of one host crashes, the others go on, that host is reported as not connected, and the exit code is 1 (3 with `--fail-on`). `--sleep` applies to each host separately. It is not available on Windows.
+`--parallel=<n>` scans up to n hosts (1 to 64) at a time, each in a process of its own. The output is the same as without it, in the order of the list. If the scan of one host crashes, the others go on, that host is reported as not connected, and the exit code is 1 (3 with `--fail-on`). So is a host whose scan takes more than an hour. `--sleep` applies to each host separately. It is not available on Windows.
 
 `--nmap=<file>` scans the open TLS, SSH and IKEv2 ports of an nmap result, from `-oX` or `-oG`. Run nmap with `-sV`, which is how it finds TLS on unusual ports. Prefer `-oX`: it keeps the names you gave nmap, which are needed for SNI. Ports that need STARTTLS or have no TLS are skipped, and counted on stderr. With `--ssh` or `--ike`, only those ports are scanned.
 
@@ -106,7 +106,7 @@ With more than one host and `--pqc`, `--ssh` or `--ike`, the scan ends with a su
     ./sslscan --pqc --targets=hosts.txt --json=last-week.json
     ./sslscan --pqc --targets=hosts.txt --baseline=last-week.json --fail-on=regressed
 
-`--baseline=<file>` compares each host with an earlier `--json` file, whatever else the two scans have in common:
+`--baseline=<file>` compares each host with an earlier scan, saved with `--json`:
 
 ```
 Compared with the earlier scan: 1 regressed, 1 improved, 4 unchanged
@@ -123,7 +123,7 @@ Improved:
     ...
 ```
 
-`--fail-on=regressed` exits with 3 only if a host got worse, so a CI job can start today, with servers that aren't ready yet, and still catch a step back. `--json` may name the same file as `--baseline`, which makes each run compare with the one before, so a step back is reported once. The file is only replaced when every host has been scanned. Compare scans made with the same options: a check that only one of them made is not counted as better or worse, except that a check which passed before and is missing now is a step back. If the scan is interrupted there is no comparison, and `--fail-on=regressed` fails.
+`--fail-on=regressed` exits with 3 only if a host got worse, so a CI job can start today, with servers that aren't ready yet, and still catch a step back. `--json` may name the same file as `--baseline`, which makes each run compare with the one before. The file is only replaced when every host has been scanned, and not when `--fail-on=regressed` fails: running the job again doesn't make it pass. The new results are then in a file with `.new` added to the name; rename it to accept them. Compare scans made with the same options: a check that only one of them made is not counted as better or worse, except that a check which passed before and is missing now is a step back. If the scan is interrupted there is no comparison, and `--fail-on=regressed` fails. Hosts that are no longer in the list are shown as removed. With `--nmap`, that includes hosts that are down; add `removed` to `--fail-on` to fail on them.
 
 ### Configuration to paste
 
@@ -142,7 +142,7 @@ nginx (pq-key-exchange, tls12-p384)
   Source:   https://nginx.org/en/docs/http/ngx_http_ssl_module.html
 ```
 
-It covers nginx, Apache httpd and HAProxy for TLS, OpenSSH, and strongSwan. The scan only sees what the server answers, not its configuration, so read each piece before you use it, run the check it names, and keep a session open when you change SSH. The OpenSSH configuration was tested on a real server; the one for strongSwan comes from its documentation only.
+It covers nginx, Apache httpd and HAProxy for TLS, OpenSSH, and strongSwan. The scan only sees what the server answers, not its configuration, so read each piece before you use it, run the check it names, and keep a session open when you change SSH. `make check` applies the configuration to real nginx, Apache httpd, HAProxy and OpenSSH servers, and scans them again; the one for strongSwan comes from its documentation only.
 
 ### Deadlines
 
@@ -222,7 +222,7 @@ Choosing ML-KEM in IKE_SA_INIT is only a claim: a gateway can choose it and then
 
     ./sslscan --pqc --fail-on=not-ready,inconclusive,p256-ca --targets=hosts.txt
 
-The conditions are `unreachable`; and with `--pqc`, `--ssh` or `--ike` a verdict (`not-ready`, `action-required` for that or worse, `not-post-quantum`, `inconclusive`), `fail` or `warn` for any finding that severe, a guidance id such as `cnsa-2.0` or `eu-acm-3.0` (TLS only; an unknown result counts as not met), `overdue` when a `--policy` deadline has passed (TLS only), `regressed` when a host got worse than in the [`--baseline`](#what-changed) scan, or a finding id such as `p256-ca`, which fails whenever that finding is reported as anything but a pass (some, such as `pq-authentication`, are only INFO). Finding ids apply to their own protocol: `ssh-*` ids to SSH servers, `ike-*` ids to IKEv2 responders, the others to TLS. `inconclusive` also covers hosts that can't be reached, and a run that tests no host at all always exits with 3. Exit code 1 means the command itself was wrong.
+The conditions are `unreachable`; and with `--pqc`, `--ssh` or `--ike` a verdict (`not-ready`, `action-required` for that or worse, `not-post-quantum`, `inconclusive`), `fail` or `warn` for any finding that severe, a guidance id such as `cnsa-2.0` or `eu-acm-3.0` (TLS only; an unknown result counts as not met), `overdue` when a `--policy` deadline has passed (TLS only), `regressed` when a host got worse than in the [`--baseline`](#what-changed) scan, `removed` when one of its hosts wasn't scanned this time, or a finding id such as `p256-ca`, which fails whenever that finding is reported as anything but a pass (some, such as `pq-authentication`, are only INFO). Finding ids apply to their own protocol: `ssh-*` ids to SSH servers, `ike-*` ids to IKEv2 responders, the others to TLS. `inconclusive` also covers hosts that can't be reached, and a run that tests no host at all, or skips a line of the list, always exits with 3. Exit code 1 means that the command was wrong, or that some results are missing: a scan crashed, an nmap file is cut off, or an output file could not be written.
 
 ### JSON output
 

@@ -264,7 +264,7 @@ Write a report for people as one HTML page, without scripts or anything loaded f
 .TP
 .B \-\-baseline=<file>
 .br
-Compare each host with an earlier scan, saved with \fB\-\-json=<file>\fR, and show what got better or worse. \fB\-\-json\fR may replace the same file, so that each scan is compared with the one before. There is no comparison if the scan is interrupted. See also \fB\-\-fail\-on=regressed\fR.
+Compare each host with an earlier scan, saved with \fB\-\-json=<file>\fR, and show what got better or worse. \fB\-\-json\fR may replace the same file, so that each scan is compared with the one before. It only does so when every host was scanned and \fB\-\-fail\-on=regressed\fR doesn't fail; otherwise the new results go to the same name with .new added. There is no comparison if the scan is interrupted. See also \fB\-\-fail\-on=regressed\fR.
 .br
 .TP
 .B \-\-fix
@@ -275,7 +275,7 @@ With \fB\-\-pqc\fR, \fB\-\-ssh\fR or \fB\-\-ike\fR, show configuration to paste 
 .B \-\-fail\-on=<list>
 .br
 Exit with code 3 if any host meets one of these comma-separated conditions, and print the reasons on stderr.
-\fBunreachable\fR works on its own, and \fBregressed\fR, for a host that got worse, needs \fB\-\-baseline\fR; the others need \fB\-\-pqc\fR, \fB\-\-ssh\fR or \fB\-\-ike\fR:
+\fBunreachable\fR works on its own, and \fBregressed\fR, for a host that got worse, and \fBremoved\fR, for one that is no longer scanned, need \fB\-\-baseline\fR; the others need \fB\-\-pqc\fR, \fB\-\-ssh\fR or \fB\-\-ike\fR:
 \fBnot-ready\fR, \fBaction-required\fR (that or worse), \fBnot-post-quantum\fR and \fBinconclusive\fR for verdicts;
 \fBfail\fR and \fBwarn\fR for any finding that severe or worse; a guidance id such as \fBcnsa-2.0\fR (TLS only), which fails unless it is met (an unknown result fails too);
 \fBoverdue\fR when a \fB\-\-policy\fR deadline has passed (TLS only);
@@ -307,7 +307,7 @@ sslscan 127.0.0.1:443
 sslscan [::1]
 sslscan [::1]:443
 .SH EXIT STATUS
-0 when the scan ran, 1 for a usage error or when the scan of a host crashed, and 3 when a host met a \fB\-\-fail\-on\fR condition.
+0 when the scan ran, 1 for a usage error, when the scan of a host crashed or when an output file could not be written, and 3 when a host met a \fB\-\-fail\-on\fR condition.
 .SH AUTHOR
 sslscan was originally written by Ian Ventura-Whiting <fizz@titania.co.uk>.
 .br
