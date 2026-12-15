@@ -232,13 +232,19 @@ class FixesTest(unittest.TestCase):
                        if (modules / f"mod_{name}.so").exists() and f"mod_{name}.c" not in built_in and f"{name}.c" not in built_in)
         poor = "SSLProtocol all\nSSLCipherSuite ALL:!ADH:!AECDH\n"
 
-        def configure(snippet):
+        def configure(snippet):  # Uses the 'poor' of the moment.
             conf.write_text(f"ServerRoot {self.dir}\nServerName localhost\nPidFile {self.dir}/httpd.pid\nErrorLog {self.dir}/error_log\n"
                             f"DefaultRuntimeDir {self.dir}\nListen 127.0.0.1:{self.port}\n{load}Mutex file:{self.dir}\nSSLSessionCache none\n{snippet or poor}"
                             f"<VirtualHost 127.0.0.1:{self.port}>\nSSLEngine on\nSSLCertificateFile {self.dir}/cert.pem\nSSLCertificateKeyFile {self.dir}/key.pem\n</VirtualHost>\n")
 
         def check():
             self.run_ok(HTTPD, "-t", "-f", conf)
+
+        # OpenSSL needs this to accept TLSv1.0.  LibreSSL doesn't have it, and accepts it anyway.
+        lax = poor.replace("!AECDH", "!AECDH:@SECLEVEL=0")
+        configure(lax)
+        if subprocess.run([HTTPD, "-t", "-f", conf], capture_output=True, timeout=60).returncode == 0:
+            poor = lax
 
         def adapt(config):
             """Leaves out what this httpd can't do, such as that of macOS, which has LibreSSL and neither TLSv1.3 nor groups."""
