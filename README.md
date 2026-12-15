@@ -89,7 +89,7 @@ It also reports separately on published guidance: NCSC's post-quantum TLS profil
     ./sslscan --pqc --targets=hosts.txt --parallel=16 --json=results.json
     nmap -sV -oX scan.xml 192.0.2.0/24 && ./sslscan --pqc --nmap=scan.xml --parallel=16
 
-`--parallel=<n>` scans up to n hosts (1 to 64) at a time, each in a process of its own. The output is the same as without it, in the order of the list. If the scan of one host crashes, the others go on, that host is reported as not connected, and the exit code is 1 (3 with `--fail-on`). So is a host whose scan takes more than an hour: a hostile server can send its answers one byte at a time, which without `--parallel` can hold up a list for much longer. `--sleep` applies to each host separately. It is not available on Windows.
+`--parallel=<n>` scans up to n hosts (1 to 64) at a time, each in a process of its own. The output is the same as without it, in the order of the list. If the scan of one host crashes, the others go on, that host is reported as not connected, and the exit code is 1 (3 with `--fail-on`). A hostile server can send its answers one byte at a time, so with or without `--parallel` each connection has a time limit, and a host whose scan takes more than an hour counts as not finished, with the same exit codes. `--sleep` applies to each host separately. It is not available on Windows.
 
 `--nmap=<file>` scans the open TLS, SSH and IKEv2 ports of an nmap result, from `-oX` or `-oG`. Run nmap with `-sV`, which is how it finds TLS on unusual ports. Prefer `-oX`: it keeps the names you gave nmap, which are needed for SNI. Ports that need STARTTLS or have no TLS are skipped, and counted on stderr. With `--ssh` or `--ike`, only those ports are scanned.
 

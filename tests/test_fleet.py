@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -197,6 +198,38 @@ class FleetTest(unittest.TestCase):
         earlier = base.read_text()
         self.scan("--pqc", f"--nmap={cut}", f"--baseline={base}", f"--json={base}", code=1)
         self.assertEqual(base.read_text(), earlier)
+
+    @unittest.skipUnless((TESTS / "sslscan_short").exists(), "tests/sslscan_short was not built")
+    def test_server_that_never_finishes(self):
+        """Sends a TLS record one byte at a time, so no read ever times out."""
+        def drip(connection):
+            try:
+                connection.recv(4096)
+                connection.sendall(b"\x16\x03\x03\x3f\xff")
+                while True:
+                    connection.sendall(b"\x02")
+                    time.sleep(0.2)
+            except OSError:
+                connection.close()
+
+        def accept(server):
+            while True:
+                try:
+                    threading.Thread(target=drip, args=(server.accept()[0],), daemon=True).start()
+                except OSError:
+                    return
+        server = socket.create_server(("127.0.0.1", 0), backlog=64)
+        self.addCleanup(server.close)
+        threading.Thread(target=accept, args=(server,), daemon=True).start()
+        (self.dir / "drip").write_text(f"127.0.0.1:{server.getsockname()[1]}\n127.0.0.1:{self.good}\n")
+        for mode in (["--pqc"], ["--pqc", "--parallel=2"], []):
+            with self.subTest(mode=mode):
+                r = subprocess.run([TESTS / "sslscan_short", *mode, "--json", f"--targets={self.dir / 'drip'}"], capture_output=True, text=True, timeout=120)
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn("too long", r.stderr)
+                slow, good = json.loads(r.stdout)["results"]
+                self.assertTrue(any("too long" in e for e in slow["errors"]), slow["errors"])
+                self.assertEqual(good["errors"], [])
 
     def test_starttls_gets_no_web_server_config(self):
         r = self.scan("--pqc", "--rdp", "--fix", "--json", f"127.0.0.1:{self.closed}")

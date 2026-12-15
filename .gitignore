@@ -41,6 +41,7 @@ tests/test_targets
 tests/test_workers
 tests/*.dSYM/
 tests/quic_server
+tests/sslscan_short
 tests/fuzz_pqc
 tests/fuzz_corpus/
 tests/fuzz_json

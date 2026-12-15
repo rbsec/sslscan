@@ -411,9 +411,50 @@ int tcpConnectSocket(int socket, struct sslCheckOptions *options, char *error, i
     return status;
 }
 
+/* The socket's timeout starts again with each byte, so a server could keep a scan busy for ever with one byte at a time.
+   These limit how long one connection, and all those to one host, may take. */
+#ifndef CONNECTION_SECONDS
+#define CONNECTION_SECONDS 60
+#endif
+#ifndef HOST_SECONDS
+#define HOST_SECONDS 3600
+#endif
+static time_t connection_deadline = 0, host_deadline = 0; /* 0 if there is none. */
+static int host_timed_out = 0;
+
+static long beforeRead(BIO *bio, int operation, const char *data, size_t len, int argi, long argl, int ret, size_t *processed) {
+  (void)data; (void)len; (void)argi; (void)argl; (void)processed;
+  if (operation != BIO_CB_READ || connection_deadline == 0 || time(NULL) <= connection_deadline)
+    return ret;
+  /* Like a server that doesn't answer. */
+  BIO_clear_retry_flags(bio);
+#ifdef _WIN32
+  WSASetLastError(WSAETIMEDOUT);
+#endif
+  errno = ETIMEDOUT;
+  return -1;
+}
+
+static void limitBio(BIO *bio) {
+  if (bio != NULL)
+    BIO_set_callback_ex(bio, beforeRead);
+}
+
+static BIO *newSocketBio(int socket) {
+  BIO *bio = BIO_new_socket(socket, BIO_NOCLOSE);
+  limitBio(bio);
+  return bio;
+}
+
 // Create a TCP socket
 int tcpConnect(struct sslCheckOptions *options)
 {
+    if (host_deadline != 0 && time(NULL) > host_deadline)
+    {
+        host_timed_out = 1;
+        return 0;
+    }
+
     //Sleep if required
     if (options->sleep > 0)
     {
@@ -462,6 +503,8 @@ int tcpConnect(struct sslCheckOptions *options)
         close(socketDescriptor);
         return 0;
     }
+
+    connection_deadline = time(NULL) + CONNECTION_SECONDS + 5 * options->timeout.tv_sec;
 
     // If STARTTLS is required...
     if (options->starttls_smtp == true && tlsStarted == false)
@@ -1086,7 +1129,7 @@ int testCompression(struct sslCheckOptions *options, const SSL_METHOD *sslMethod
                    if (ssl != NULL)
                     {
                         // Connect socket and BIO
-                        cipherConnectionBio = BIO_new_socket(socketDescriptor, BIO_NOCLOSE);
+                        cipherConnectionBio = newSocketBio(socketDescriptor);
 
                         // Connect SSL and BIO
                         SSL_set_bio(ssl, cipherConnectionBio, cipherConnectionBio);
@@ -1220,7 +1263,7 @@ int testFallback(struct sslCheckOptions *options,  const SSL_METHOD *sslMethod)
                    if (ssl != NULL)
                     {
                         // Connect socket and BIO
-                        cipherConnectionBio = BIO_new_socket(socketDescriptor, BIO_NOCLOSE);
+                        cipherConnectionBio = newSocketBio(socketDescriptor);
 
                         // Connect SSL and BIO
                         SSL_set_bio(ssl, cipherConnectionBio, cipherConnectionBio);
@@ -1377,7 +1420,7 @@ int testRenegotiation(struct sslCheckOptions *options, const SSL_METHOD *sslMeth
                    if (ssl != NULL)
                     {
                         // Connect socket and BIO
-                        cipherConnectionBio = BIO_new_socket(socketDescriptor, BIO_NOCLOSE);
+                        cipherConnectionBio = newSocketBio(socketDescriptor);
 
                         // Connect SSL and BIO
                         SSL_set_bio(ssl, cipherConnectionBio, cipherConnectionBio);
@@ -1983,7 +2026,7 @@ int testCipher(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
             if (ssl != NULL)
             {
                 // Connect socket and BIO
-                cipherConnectionBio = BIO_new_socket(socketDescriptor, BIO_NOCLOSE);
+                cipherConnectionBio = newSocketBio(socketDescriptor);
 
                 // Connect SSL and BIO
                 SSL_set_bio(ssl, cipherConnectionBio, cipherConnectionBio);
@@ -2139,7 +2182,7 @@ int checkCertificate(struct sslCheckOptions *options, const SSL_METHOD *sslMetho
                     if (ssl != NULL)
                     {
                         // Connect socket and BIO
-                        cipherConnectionBio = BIO_new_socket(socketDescriptor, BIO_NOCLOSE);
+                        cipherConnectionBio = newSocketBio(socketDescriptor);
 
                         // Connect SSL and BIO
                         SSL_set_bio(ssl, cipherConnectionBio, cipherConnectionBio);
@@ -2602,7 +2645,7 @@ int ocspRequest(struct sslCheckOptions *options)
                     if (ssl != NULL)
                     {
                         // Connect socket and BIO
-                        cipherConnectionBio = BIO_new_socket(socketDescriptor, BIO_NOCLOSE);
+                        cipherConnectionBio = newSocketBio(socketDescriptor);
 
                         // Connect SSL and BIO
                         SSL_set_bio(ssl, cipherConnectionBio, cipherConnectionBio);
@@ -2923,7 +2966,7 @@ int showCertificate(struct sslCheckOptions *options)
                     if (ssl != NULL)
                     {
                         // Connect socket and BIO
-                        cipherConnectionBio = BIO_new_socket(socketDescriptor, BIO_NOCLOSE);
+                        cipherConnectionBio = newSocketBio(socketDescriptor);
 
                         // Connect SSL and BIO
                         SSL_set_bio(ssl, cipherConnectionBio, cipherConnectionBio);
@@ -3391,7 +3434,7 @@ int showTrustedCAs(struct sslCheckOptions *options)
                     if (ssl != NULL)
                     {
                         // Connect socket and BIO
-                        cipherConnectionBio = BIO_new_socket(socketDescriptor, BIO_NOCLOSE);
+                        cipherConnectionBio = newSocketBio(socketDescriptor);
 
                         // Connect SSL and BIO
                         SSL_set_bio(ssl, cipherConnectionBio, cipherConnectionBio);
@@ -4120,6 +4163,8 @@ static void exportFinish(void) {
 
 static int targets_tested = 0; /* For --fail-on: a run that tested nothing must not pass. */
 
+static int scans_failed = 0; /* Hosts that took too long, or whose process crashed or exited.  The run must not pass. */
+
 /* Whether anything needs the results of each host as JSON. */
 static int jsonWanted(const struct sslCheckOptions *options) {
   return options->jsonOutput != NULL || options->exporter != NULL || options->fix || fleet.results != NULL;
@@ -4167,6 +4212,8 @@ static void scanTarget(struct sslCheckOptions *options) {
   freeCiphers(options);
   for (size_t i = 0; i < sizeof(missing_ciphersuites) / sizeof(*missing_ciphersuites); i++)
     missing_ciphersuites[i].accepted_tls_versions = 0;
+  host_timed_out = 0;
+  host_deadline = time(NULL) + HOST_SECONDS + options->sleep; /* --sleep is in milliseconds, and a scan makes less than 1000 connections. */
 
   jsonNewHost(options, time(NULL));
   if (options->ike) /* UDP: there is no connection to test first. */
@@ -4179,6 +4226,15 @@ static void scanTarget(struct sslCheckOptions *options) {
       testHost(options);
   } else if (options->gate != NULL && (options->gate->unreachable || (options->gate->verdicts & (1u << PQC_INCONCLUSIVE))))
     gateFailed(options, "could not connect");
+
+  if (host_timed_out) {
+    scans_failed++;
+    printf_error("The scan of %s:%d took too long, so its results are not complete.", options->host, options->port);
+    if (xml_to_stdout)
+      fprintf(stderr, "ERROR: The scan of %s:%d took too long, so its results are not complete.\n", options->host, options->port);
+    if (options->gate != NULL)
+      gateFailed(options, "the scan did not finish");
+  }
 
   if (options->fix) {
     fixes_add(options->json);
@@ -4227,7 +4283,6 @@ static void targetProblem(struct sslCheckOptions *options, const struct target *
   }
 }
 
-static int scans_failed = 0; /* With --parallel: hosts whose process crashed or exited.  The run must not pass. */
 
 #ifndef _WIN32
 /* What the processes of --parallel work on. */
@@ -4251,6 +4306,8 @@ static int parallelScanHost(void *context, size_t job, FILE *xml, FILE *json) {
   options->gate_failed = false;
   setTarget(options, &scan->targets->items[job]);
   scanTarget(options);
+  if (host_timed_out)
+    raise(SIGALRM); /* As when it runs into the limit below.  What it found so far is not complete. */
   if (options->json != NULL)
     json_write(json, options->json, 0);
   return options->gate_failed;
@@ -4315,7 +4372,7 @@ static int testTargets(struct sslCheckOptions *options, const struct target_list
   if (parallel > 1) {
     struct parallelScan scan = {options, targets};
     struct worker_jobs jobs = {targets->count, parallel, &scan, parallelNeeded, parallelScanHost, parallelHostDone,
-                               3600 + options->sleep}; /* --sleep is in milliseconds, and a scan makes less than 1000 connections. */
+                               HOST_SECONDS + options->sleep + 600}; /* In case it doesn't notice host_deadline. */
     size_t unfinished;
     int stopped = workers_run(&jobs, &unfinished);
     if (stopped)
@@ -6149,7 +6206,7 @@ unsigned int checkIfTLSVersionIsSupported_Backup(struct sslCheckOptions *options
   }
 
   /* Wrap the raw socket with a new BIO. */
-  BIO *bio = BIO_new_socket(socketDescriptor, BIO_NOCLOSE);
+  BIO *bio = newSocketBio(socketDescriptor);
   if (bio == NULL) {
     printf_verbose("%s: failed to create BIO socket.\n", __func__);
     goto done;
@@ -7997,6 +8054,7 @@ static enum pqc_reply pqcFetchChainOnce(struct sslCheckOptions *options, const s
   if (ssl == NULL)
     goto done;
   SSL_set_fd(ssl, s);
+  limitBio(SSL_get_rbio(ssl));
   SSL_set_tlsext_host_name(ssl, options->sniname);
   SSL_set_options(ssl, SSL_OP_LEGACY_SERVER_CONNECT);
   int certificate_requested = 0;
@@ -8113,6 +8171,7 @@ static void pqcReadSoftware(struct sslCheckOptions *options, struct pqc_software
   if (s == 0 || (ssl = new_SSL(ctx)) == NULL)
     goto done;
   SSL_set_fd(ssl, s);
+  limitBio(SSL_get_rbio(ssl));
   SSL_set_tlsext_host_name(ssl, options->sniname);
   if (SSL_connect(ssl) != 1)
     goto done;
@@ -8249,6 +8308,7 @@ static int pqcCompletesHandshake(struct sslCheckOptions *options, uint16_t group
   if ((s = tcpConnect(options)) == 0 || (ssl = new_SSL(ctx)) == NULL)
     goto done;
   SSL_set_fd(ssl, s);
+  limitBio(SSL_get_rbio(ssl));
   SSL_set_tlsext_host_name(ssl, options->sniname);
   ERR_clear_error();
   const char *got = SSL_connect(ssl) == 1 ? SSL_get0_group_name(ssl) : NULL;

@@ -217,6 +217,7 @@ check: sslscan
 	python3 tests/test_fixes_config.py
 	python3 tests/test_json_scan.py
 	python3 tests/test_parallel.py
+	-$(CC) -o tests/sslscan_short ${LDFLAGS} ${CFLAGS} ${CPPFLAGS} $(DEFINES) -DCONNECTION_SECONDS=2 -DHOST_SECONDS=20 $(SRCS) ${LIBS} # Gives up soon, to test that it does; skipped if it can't be linked.
 	python3 tests/test_fleet.py
 	-$(CC) -o tests/quic_server ${LDFLAGS} ${CFLAGS} ${CPPFLAGS} tests/quic_server.c ${LIBS} # Needs OpenSSL 3.5's QUIC server; the test is skipped without it.
 	./tests/test_pqc_scan.sh
@@ -242,7 +243,7 @@ analyze:
 	for f in $(SRCS); do $(ANALYZE_CC) --analyze -Xclang -analyzer-werror $(CFLAGS) $(CPPFLAGS) $(DEFINES) -o /dev/null $$f || exit 1; done
 
 clean:
-	rm -f sslscan tests/test_pqc tests/test_json tests/test_export tests/test_baseline tests/test_summary tests/test_report tests/test_fixes tests/test_targets tests/test_workers tests/quic_server tests/fuzz_pqc tests/fuzz_json tests/fuzz_targets
+	rm -f sslscan tests/test_pqc tests/test_json tests/test_export tests/test_baseline tests/test_summary tests/test_report tests/test_fixes tests/test_targets tests/test_workers tests/quic_server tests/sslscan_short tests/fuzz_pqc tests/fuzz_json tests/fuzz_targets
 	rm -rf tests/report_html
 
 realclean: clean
