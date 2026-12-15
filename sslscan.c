@@ -61,10 +61,6 @@
     #define strcasecmp _stricmp
     #define strncasecmp _strnicmp
 
-    // Calling close() on a socket descriptor instead of closesocket() causes
-    // a crash!
-    #define close closesocket
-
     // Visual Studio doesn't have ssize_t...
     typedef int ssize_t;
   #else
@@ -149,6 +145,13 @@
 #include "summary.h"
 #include "targets.h"
 #include "workers.h"
+
+#ifdef _WIN32
+  /* On Windows, close() doesn't close a socket: with MinGW it does nothing, and with Visual Studio it crashes.  This file
+     only closes sockets there.  After the headers, which declare close(). */
+  #undef close
+  #define close closesocket
+#endif
 
 #if OPENSSL_VERSION_NUMBER < 0x30500000L
 #error "OpenSSL 3.5 or later is required!"
