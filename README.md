@@ -10,7 +10,7 @@
 | Forked from | `master` at [`27a1663`](https://github.com/rbsec/sslscan/commit/27a166306f0b0a4fd6a1038df4e715b590782795) (4 December 2026), two commits after release 2.2.4 |
 | Branch | `master` |
 
-## What's new in 2.2.4-pqc3
+## What's new in 2.2.4-pqc4
 
 Scan a whole estate, see what to fix first, and notice when something gets worse.
 
@@ -44,17 +44,17 @@ Fix first:
 
 Each [release](https://github.com/sourcefrenchy/sslscan-pqc/releases) has binaries that need nothing else installed: `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64` and `windows-x64`. With the [GitHub CLI](https://cli.github.com), for example on Linux:
 
-    gh release download 2.2.4-pqc3 -R sourcefrenchy/sslscan-pqc -p '*linux-x64*' -p SHA256SUMS
+    gh release download 2.2.4-pqc4 -R sourcefrenchy/sslscan-pqc -p '*linux-x64*' -p SHA256SUMS
     sha256sum --check --ignore-missing SHA256SUMS     # macOS: shasum -a 256 --check --ignore-missing SHA256SUMS
-    gh attestation verify sslscan-pqc-2.2.4-pqc3-linux-x64.tar.gz --repo sourcefrenchy/sslscan-pqc
-    tar -xzf sslscan-pqc-2.2.4-pqc3-linux-x64.tar.gz
+    gh attestation verify sslscan-pqc-2.2.4-pqc4-linux-x64.tar.gz --repo sourcefrenchy/sslscan-pqc
+    tar -xzf sslscan-pqc-2.2.4-pqc4-linux-x64.tar.gz
 
 The attestation proves that GitHub built the file from this repository. The macOS binaries (macOS 11 or later) are not notarized by Apple: if you downloaded one with a browser, run `xattr -d com.apple.quarantine sslscan` first. The Windows binary is not signed either, and has no `--parallel`.
 
 Or run the container image, for x64 and arm64:
 
-    docker run --rm ghcr.io/sourcefrenchy/sslscan-pqc:2.2.4-pqc3 --pqc example.com
-    docker run --rm -v "$PWD/ca.pem:/ca.pem:ro" -e SSL_CERT_FILE=/ca.pem ghcr.io/sourcefrenchy/sslscan-pqc:2.2.4-pqc3 --pqc intranet.example.com    # with a private CA
+    docker run --rm ghcr.io/sourcefrenchy/sslscan-pqc:2.2.4-pqc4 --pqc example.com
+    docker run --rm -v "$PWD/ca.pem:/ca.pem:ro" -e SSL_CERT_FILE=/ca.pem ghcr.io/sourcefrenchy/sslscan-pqc:2.2.4-pqc4 --pqc intranet.example.com    # with a private CA
 
 To build it yourself, see [Building](#building).
 
