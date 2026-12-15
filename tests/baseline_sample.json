@@ -1,0 +1,586 @@
+{
+ "format": 1,
+ "version": "test",
+ "openssl": "OpenSSL 3.6.5 29 Sep 2026",
+ "results": [
+  {
+   "host": "localhost",
+   "port": 17401,
+   "sni": "localhost",
+   "started": "2026-12-15T13:23:13Z",
+   "connected": true,
+   "errors": [],
+   "protocols": {
+    "SSLv2": false,
+    "SSLv3": false,
+    "TLSv1.0": false,
+    "TLSv1.1": false,
+    "TLSv1.2": true,
+    "TLSv1.3": true
+   },
+   "pqc": {
+    "verdict": "key-exchange-ready",
+    "summary": "KEY EXCHANGE READY - authentication is not post-quantum yet",
+    "browser_group": "X25519MLKEM768",
+    "server": null,
+    "platform": null,
+    "groups": [
+     {
+      "name": "X25519MLKEM768",
+      "id": "0x11ec",
+      "kind": "hybrid"
+     },
+     {
+      "name": "x25519",
+      "id": "0x001d",
+      "kind": "classical"
+     },
+     {
+      "name": "secp256r1",
+      "id": "0x0017",
+      "kind": "classical"
+     },
+     {
+      "name": "secp384r1",
+      "id": "0x0018",
+      "kind": "classical"
+     },
+     {
+      "name": "secp521r1",
+      "id": "0x0019",
+      "kind": "classical"
+     },
+     {
+      "name": "x448",
+      "id": "0x001e",
+      "kind": "classical"
+     },
+     {
+      "name": "ffdhe2048",
+      "id": "0x0100",
+      "kind": "classical"
+     },
+     {
+      "name": "ffdhe3072",
+      "id": "0x0101",
+      "kind": "classical"
+     }
+    ],
+    "addresses": [
+     {
+      "ip": "::1",
+      "answered": true,
+      "group": "X25519MLKEM768"
+     },
+     {
+      "ip": "127.0.0.1",
+      "answered": true,
+      "group": "X25519MLKEM768"
+     }
+    ],
+    "chains": [
+     {
+      "client": "browsers",
+      "trusted": false,
+      "verify_error": "self-signed certificate",
+      "certificates": [
+       {
+        "subject": "localhost",
+        "key": "EC P-384",
+        "signature": "ecdsa-with-SHA256"
+       }
+      ]
+     }
+    ],
+    "findings": [
+     {
+      "id": "tls13",
+      "severity": "pass",
+      "text": "TLSv1.3 is enabled",
+      "action": null,
+      "source": null
+     },
+     {
+      "id": "tls12",
+      "severity": "info",
+      "text": "TLSv1.2 is also enabled; sessions that use it are never post-quantum",
+      "action": "Plan to retire TLSv1.2 once your clients allow it. Until then limit it to ECDHE with AES-GCM.",
+      "source": "NCSC, Using TLS to protect data"
+     },
+     {
+      "id": "pq-key-exchange",
+      "severity": "pass",
+      "text": "Current browsers negotiate post-quantum key exchange (X25519MLKEM768)",
+      "action": null,
+      "source": null
+     },
+     {
+      "id": "classical-fallback",
+      "severity": "info",
+      "text": "Clients without post-quantum support can still connect using classical key exchange",
+      "action": "Keep this for public services. On internal services you control, remove classical groups.",
+      "source": "NCSC, Using TLS to protect data; NSA PP-26-4956, action 5"
+     },
+     {
+      "id": "weak-groups",
+      "severity": "warn",
+      "text": "Classical key exchange outside CNSA 1.0 is accepted: x25519 secp256r1 x448 ffdhe2048 secp256r1 (TLSv1.2)",
+      "action": "Keep P-384 as the classical fallback and remove these when your clients allow. NCSC still accepts P-256 for compatibility.",
+      "source": "NSA PP-26-4956, action 2"
+     },
+     {
+      "id": "nist-unapproved",
+      "severity": "info",
+      "text": "Accepted, but not NIST-approved on their own: x25519 x448 ChaCha20-Poly1305",
+      "action": "Only matters if you must follow NIST rules, such as US federal systems. X25519 inside a hybrid with ML-KEM is fine.",
+      "source": "NIST SP 800-52r2; SP 800-131A r3 draft"
+     },
+     {
+      "id": "tls12-p384",
+      "severity": "pass",
+      "text": "TLSv1.2 uses P-384 key exchange for clients that prefer it",
+      "action": null,
+      "source": null
+     },
+     {
+      "id": "p256-ca",
+      "severity": "pass",
+      "text": "No P-256 CA key in the chain (Chrome's 15 March 2027 change)",
+      "action": null,
+      "source": null
+     },
+     {
+      "id": "chain-invalid",
+      "severity": "warn",
+      "text": "The certificate chain for browsers does not verify: self-signed certificate",
+      "action": "Clients that check certificates will refuse to connect. Renew or reissue the certificate that fails.",
+      "source": null
+     },
+     {
+      "id": "pq-authentication",
+      "severity": "info",
+      "text": "Certificates use classical signatures. This is not a 'decrypt later' risk, but NIST deprecates them all after 2030, P-384 and RSA-3072 included, and disallows them after 2035",
+      "action": "Public sites: wait for Merkle Tree Certificates and automate renewal now. Private PKI: start an ML-DSA CA.",
+      "source": "Chrome Security, 3 Dec 2026; NSA PP-26-4956, action 3; NIST IR 8547"
+     },
+     {
+      "id": "hybrid-share-validation",
+      "severity": "pass",
+      "text": "Malformed X25519MLKEM768 key shares are rejected (3 of 3 cases could be tested)",
+      "action": null,
+      "source": null
+     },
+     {
+      "id": "policy-deadline",
+      "severity": "info",
+      "text": "NIST IR 8547 deadline for 'NIST post-quantum signatures (FIPS 204/205)' (by the end of 2035) is not met yet (3304 days left)",
+      "action": "Plan the change. See what is missing under 'Meets published guidance'.",
+      "source": "NIST IR 8547"
+     }
+    ],
+    "share_checks": [
+     {
+      "case": "bad-mlkem-key",
+      "reply": "refused",
+      "alert": "illegal_parameter"
+     },
+     {
+      "case": "short",
+      "reply": "refused",
+      "alert": "illegal_parameter"
+     },
+     {
+      "case": "zero-x25519",
+      "reply": "refused",
+      "alert": "illegal_parameter"
+     }
+    ],
+    "profiles": {
+     "ncsc-pq-tls13": {
+      "name": "NCSC post-quantum TLS key exchange",
+      "met": "yes",
+      "missing": null
+     },
+     "eu-acm-3.0": {
+      "name": "EU, BSI and ANSSI hybrid key exchange",
+      "met": "yes",
+      "missing": null
+     },
+     "asd-ism-2030": {
+      "name": "Australia's ISM after 2030",
+      "met": "no",
+      "missing": "TLSv1.2 and older disabled, an ML-KEM-1024 group, ML-DSA-87 certificate chain"
+     },
+     "nist-key-establishment": {
+      "name": "NIST post-quantum key exchange (FIPS 203)",
+      "met": "yes",
+      "missing": null
+     },
+     "nist-signatures": {
+      "name": "NIST post-quantum signatures (FIPS 204/205)",
+      "met": "no",
+      "missing": "ML-DSA or SLH-DSA certificate chain"
+     },
+     "chrome-2027-03-15": {
+      "name": "Chrome from 15 March 2027 (no P-256 CA)",
+      "met": "yes",
+      "missing": null
+     },
+     "cnsa-1.0": {
+      "name": "NSA CNSA 1.0 (interim, classical)",
+      "met": "no",
+      "missing": "P-384 or DH-3072 key exchange preferred on TLSv1.3, SHA-384 certificate signatures, certificate key usage as in the CNSA profile, a CRL or OCSP address in the certificate"
+     },
+     "cnsa-2.0": {
+      "name": "NSA CNSA 2.0 (National Security Systems)",
+      "met": "no",
+      "missing": "pure ML-KEM-1024 key exchange, ML-DSA-87 certificate chain, TLSv1.2 disabled or limited to CNSA 1.0"
+     }
+    },
+    "policy": {
+     "id": "nist",
+     "name": "NIST IR 8547",
+     "source": "NIST IR 8547",
+     "requirements": [
+      {
+       "profile": "nist-key-establishment",
+       "when": "by the end of 2035",
+       "status": "met",
+       "days_left": 3304
+      },
+      {
+       "profile": "nist-signatures",
+       "when": "by the end of 2035",
+       "status": "due",
+       "days_left": 3304
+      }
+     ]
+    }
+   }
+  },
+  {
+   "host": "localhost",
+   "port": 17404,
+   "sni": "localhost",
+   "started": "2026-12-15T13:23:13Z",
+   "connected": true,
+   "errors": [
+    "Could not open a connection to host localhost (::1) on port 17404 (connect: Connection refused)."
+   ],
+   "ssh": {
+    "banner": "SSH-2.0-OpenSSH_10.0",
+    "verdict": "key-exchange-ready",
+    "key_exchange": [
+     {
+      "name": "mlkem768x25519-sha256",
+      "kind": "mlkem"
+     },
+     {
+      "name": "curve25519-sha256",
+      "kind": "classical"
+     }
+    ],
+    "kex_proofs": [
+     {
+      "kex": "mlkem768x25519-sha256",
+      "result": "proven",
+      "host_key": "ssh-ed25519",
+      "error": null
+     }
+    ],
+    "host_keys": [
+     {
+      "name": "ssh-ed25519",
+      "kind": "classical"
+     }
+    ],
+    "ciphers": [
+     "aes256-gcm@openssh.com"
+    ],
+    "macs": [
+     "hmac-sha2-256"
+    ],
+    "findings": [
+     {
+      "id": "ssh-pq-key-exchange",
+      "severity": "pass",
+      "text": "Post-quantum key exchange is offered: mlkem768x25519-sha256. A complete mlkem768x25519-sha256 exchange was signed by the ssh-ed25519 host key",
+      "action": null,
+      "source": null
+     },
+     {
+      "id": "ssh-classical-fallback",
+      "severity": "info",
+      "text": "Clients without post-quantum support can still connect using classical key exchange",
+      "action": "Keep this while some clients lack post-quantum key exchange; remove it on systems where every client has it.",
+      "source": null
+     },
+     {
+      "id": "ssh-pq-host-key",
+      "severity": "info",
+      "text": "Host keys use classical signatures",
+      "action": "Nothing to do yet: ML-DSA host keys are still Internet-Drafts (OpenSSH 10.4 and later can use ssh-mldsa44-ed25519@openssh.com, experimentally). Forged host keys only matter once a quantum computer exists, unlike recorded traffic.",
+      "source": null
+     }
+    ],
+    "summary": "Key exchange is post-quantum; host keys are still classical"
+   }
+  },
+  {
+   "host": "localhost",
+   "port": 17405,
+   "sni": "localhost",
+   "started": "2026-12-15T13:23:13Z",
+   "connected": true,
+   "errors": [],
+   "ike": {
+    "verdict": "key-exchange-ready",
+    "intermediate": true,
+    "encryption": "AES-GCM-16-256",
+    "prf": "HMAC-SHA2-384",
+    "key_exchange": "Curve25519",
+    "additional_key_exchanges": [
+     {
+      "number": 1,
+      "name": "ML-KEM-768"
+     }
+    ],
+    "findings": [
+     {
+      "id": "ike-pq-key-exchange",
+      "severity": "pass",
+      "text": "IKEv2 negotiates ML-KEM-768 as additional key exchange 1, after Curve25519 (RFC 9370)",
+      "action": null,
+      "source": null
+     }
+    ],
+    "summary": "Key exchange is post-quantum; authentication was not tested"
+   }
+  },
+  {
+   "host": "localhost",
+   "port": 17403,
+   "sni": "localhost",
+   "started": "2026-12-15T13:23:19Z",
+   "connected": false,
+   "errors": [
+    "Could not open a connection to host localhost (::1) on port 17403 (connect: Connection refused).",
+    "Could not open a connection to host localhost (127.0.0.1) on port 17403 (connect: Connection refused)."
+   ]
+  },
+  {
+   "host": "localhost",
+   "port": 17410,
+   "sni": "localhost",
+   "started": "2026-12-15T13:23:13Z",
+   "connected": true,
+   "errors": [],
+   "protocols": {
+    "SSLv2": false,
+    "SSLv3": false,
+    "TLSv1.0": false,
+    "TLSv1.1": false,
+    "TLSv1.2": true,
+    "TLSv1.3": true
+   },
+   "fallback_scsv": true,
+   "renegotiation": {
+    "supported": false,
+    "secure": false
+   },
+   "compression": false,
+   "heartbleed": [
+    {
+     "protocol": "TLSv1.3",
+     "vulnerable": false
+    },
+    {
+     "protocol": "TLSv1.2",
+     "vulnerable": false
+    }
+   ],
+   "ciphers": [
+    {
+     "protocol": "TLSv1.3",
+     "status": "preferred",
+     "name": "TLS_AES_128_GCM_SHA256",
+     "id": "0x1301",
+     "bits": 128,
+     "strength": "strong"
+    },
+    {
+     "protocol": "TLSv1.3",
+     "status": "accepted",
+     "name": "TLS_AES_256_GCM_SHA384",
+     "id": "0x1302",
+     "bits": 256,
+     "strength": "strong"
+    },
+    {
+     "protocol": "TLSv1.3",
+     "status": "accepted",
+     "name": "TLS_CHACHA20_POLY1305_SHA256",
+     "id": "0x1303",
+     "bits": 256,
+     "strength": "strong"
+    },
+    {
+     "protocol": "TLSv1.2",
+     "status": "preferred",
+     "name": "ECDHE-ECDSA-AES256-GCM-SHA384",
+     "id": "0xC02C",
+     "bits": 256,
+     "strength": "strong",
+     "curve": "25519",
+     "key_exchange_bits": 253
+    },
+    {
+     "protocol": "TLSv1.2",
+     "status": "accepted",
+     "name": "ECDHE-ECDSA-CHACHA20-POLY1305",
+     "id": "0xCCA9",
+     "bits": 256,
+     "strength": "strong",
+     "curve": "25519",
+     "key_exchange_bits": 253
+    },
+    {
+     "protocol": "TLSv1.2",
+     "status": "accepted",
+     "name": "ECDHE-ECDSA-AES128-GCM-SHA256",
+     "id": "0xC02B",
+     "bits": 128,
+     "strength": "strong",
+     "curve": "25519",
+     "key_exchange_bits": 253
+    },
+    {
+     "protocol": "TLSv1.2",
+     "status": "accepted",
+     "name": "ECDHE-ECDSA-AES256-SHA384",
+     "id": "0xC024",
+     "bits": 256,
+     "strength": "acceptable",
+     "curve": "25519",
+     "key_exchange_bits": 253
+    },
+    {
+     "protocol": "TLSv1.2",
+     "status": "accepted",
+     "name": "ECDHE-ECDSA-AES128-SHA256",
+     "id": "0xC023",
+     "bits": 128,
+     "strength": "acceptable",
+     "curve": "25519",
+     "key_exchange_bits": 253
+    },
+    {
+     "protocol": "TLSv1.2",
+     "status": "accepted",
+     "name": "ECDHE-ECDSA-AES256-SHA",
+     "id": "0xC00A",
+     "bits": 256,
+     "strength": "medium",
+     "curve": "25519",
+     "key_exchange_bits": 253
+    },
+    {
+     "protocol": "TLSv1.2",
+     "status": "accepted",
+     "name": "ECDHE-ECDSA-AES128-SHA",
+     "id": "0xC009",
+     "bits": 128,
+     "strength": "medium",
+     "curve": "25519",
+     "key_exchange_bits": 253
+    }
+   ],
+   "groups": [
+    {
+     "protocol": "TLSv1.3",
+     "name": "secp256r1 (NIST P-256)",
+     "id": "0x0017",
+     "bits": 128,
+     "strength": "good"
+    },
+    {
+     "protocol": "TLSv1.3",
+     "name": "secp384r1 (NIST P-384)",
+     "id": "0x0018",
+     "bits": 192,
+     "strength": "good"
+    },
+    {
+     "protocol": "TLSv1.3",
+     "name": "secp521r1 (NIST P-521)",
+     "id": "0x0019",
+     "bits": 260,
+     "strength": "good"
+    },
+    {
+     "protocol": "TLSv1.3",
+     "name": "x25519",
+     "id": "0x001d",
+     "bits": 128,
+     "strength": "good"
+    },
+    {
+     "protocol": "TLSv1.3",
+     "name": "x448",
+     "id": "0x001e",
+     "bits": 224,
+     "strength": "good"
+    },
+    {
+     "protocol": "TLSv1.3",
+     "name": "ffdhe2048",
+     "id": "0x0100",
+     "bits": 112,
+     "strength": "medium"
+    },
+    {
+     "protocol": "TLSv1.3",
+     "name": "ffdhe3072",
+     "id": "0x0101",
+     "bits": 128,
+     "strength": "good"
+    },
+    {
+     "protocol": "TLSv1.3",
+     "name": "X25519MLKEM768",
+     "id": "0x11ec",
+     "bits": 192,
+     "strength": "good"
+    },
+    {
+     "protocol": "TLSv1.2",
+     "name": "secp384r1 (NIST P-384)",
+     "id": "0x0018",
+     "bits": 192,
+     "strength": "good"
+    }
+   ],
+   "certificates": [
+    {
+     "subject": "CN=localhost",
+     "common_name": "localhost",
+     "alt_names": [],
+     "issuer": "CN=localhost",
+     "self_signed": true,
+     "serial": "7596e29fed76a5a14be005461ac58de92e0c7d0d",
+     "not_before": "2026-12-15T13:23:11Z",
+     "not_after": "2027-01-14T13:23:11Z",
+     "not_yet_valid": false,
+     "expired": false,
+     "signature_algorithm": "ecdsa-with-SHA256",
+     "key": {
+      "type": "EC",
+      "bits": 384,
+      "curve": "secp384r1"
+     }
+    }
+   ]
+  }
+ ],
+ "errors": []
+}
