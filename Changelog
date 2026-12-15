@@ -10,7 +10,7 @@ Changes: The following are a list of changes
 		 > Add --baseline=<file> to show what got better or worse since an earlier scan, and the regressed and removed conditions to --fail-on
 		 > Exit with 1 when an output file can't be written, and fail --fail-on when a line of --targets is skipped
 		 > Close connections on Windows, which stayed open until the end of the scan in MinGW builds
-		 > Stop waiting for a server that sends a TLS record one byte at a time
+		 > Give up on a host after an hour with --parallel, as a server can send its answers one byte at a time
 		 > Add --html=<file> to write a report for people, as one page without scripts
 		 > Add --fix to show configuration for nginx, Apache httpd, HAProxy, OpenSSH and strongSwan (--pqc, --ssh, --ike)
 		 > End scans of several hosts with a summary and what to fix first (--pqc, --ssh, --ike)
