@@ -32,9 +32,9 @@ Accepted  [32mTLSv1.3[0m  [32m256[0m bits  [32mTLS_CHACHA20_POLY1305_SHA256
 TLSv1.3  [32m128[0m bits  [31msecp256r1 (NIST P-256)[0m
 TLSv1.3  [32m192[0m bits  secp384r1 (NIST P-384)[0m
 TLSv1.3  [32m260[0m bits  secp521r1 (NIST P-521)[0m
-TLSv1.3  [32m128[0m bits  x25519[0m
+TLSv1.3  [32m128[0m bits  [33mx25519[0m
 TLSv1.3  [32m224[0m bits  x448[0m
-TLSv1.3  [32m128[0m bits  brainpoolP256r1tls13[0m
+TLSv1.3  [32m128[0m bits  [33mbrainpoolP256r1tls13[0m
 TLSv1.3  [32m192[0m bits  brainpoolP384r1tls13[0m
 TLSv1.3  [32m256[0m bits  brainpoolP512r1tls13[0m
 TLSv1.3  [33m112[0m bits  [33mffdhe2048[0m

@@ -1552,12 +1552,19 @@ int ssl_print_tmp_key(struct sslCheckOptions *options, SSL *s)
             cname = EC_curve_nid2nist(nid);
             if (!cname)
                 cname = OBJ_nid2sn(nid);
-            printf(" Curve %s DHE %d", cname, EVP_PKEY_bits(key));
+
+            if (EVP_PKEY_bits(key) < 256 || strstr(cname, "P-256")) {
+                printf(" Curve %s%s%s DHE %d", COL_RED, cname, RESET, EVP_PKEY_bits(key));
+            } else if (EVP_PKEY_bits(key) == 256) {
+                printf(" Curve %s%s%s DHE %d", COL_YELLOW, cname, RESET, EVP_PKEY_bits(key));
+            } else {
+                printf(" Curve %s DHE %d", cname, EVP_PKEY_bits(key));
+            }
             printf_xml(" curve=\"%s\" ecdhebits=\"%d\"", cname, EVP_PKEY_bits(key));
         }
 	break;
     case EVP_PKEY_X25519:
-      printf(" Curve 25519 DHE %d", EVP_PKEY_bits(key));
+      printf(" Curve %s25519%s DHE %d", COL_YELLOW, RESET, EVP_PKEY_bits(key));
       printf_xml(" curve=\"25519\" ecdhebits=\"%d\"", EVP_PKEY_bits(key));
       break;
     case EVP_PKEY_X448:
@@ -5700,8 +5707,8 @@ int testSupportedGroups(struct sslCheckOptions *options) {
     {0x0006, "sect233k1", 116, COL_YELLOW, NID_sect233k1, NID_TYPE_ECDHE, 0},
     {0x0007, "sect233r1", 116, COL_YELLOW, NID_sect233r1, NID_TYPE_ECDHE, 0},
     {0x0008, "sect239k1", 119, COL_YELLOW, NID_sect239k1, NID_TYPE_ECDHE, 0},
-    {0x0009, "sect283k1", 141, COL_PLAIN, NID_sect283k1, NID_TYPE_ECDHE, 0},
-    {0x000a, "sect283r1", 141, COL_PLAIN, NID_sect283r1, NID_TYPE_ECDHE, 0},
+    {0x0009, "sect283k1", 141, COL_YELLOW, NID_sect283k1, NID_TYPE_ECDHE, 0},
+    {0x000a, "sect283r1", 141, COL_YELLOW, NID_sect283r1, NID_TYPE_ECDHE, 0},
     {0x000b, "sect409k1", 204, COL_PLAIN, NID_sect409k1, NID_TYPE_ECDHE, 0},
     {0x000c, "sect409r1", 204, COL_PLAIN, NID_sect409r1, NID_TYPE_ECDHE, 0},
     {0x000d, "sect571k1", 285, COL_PLAIN, NID_sect571k1, NID_TYPE_ECDHE, 0},
@@ -5713,16 +5720,16 @@ int testSupportedGroups(struct sslCheckOptions *options) {
     {0x0013, "secp192r1", 96, COL_RED, NID_X9_62_prime192v1, NID_TYPE_ECDHE, 0},
     {0x0014, "secp224k1", 112, COL_YELLOW, NID_secp224k1, NID_TYPE_ECDHE, 0},
     {0x0015, "secp224r1", 112, COL_YELLOW, NID_secp224r1, NID_TYPE_ECDHE, 0},
-    {0x0016, "secp256k1", 128, COL_PLAIN, NID_secp256k1, NID_TYPE_ECDHE, 0},
+    {0x0016, "secp256k1", 128, COL_YELLOW, NID_secp256k1, NID_TYPE_ECDHE, 0},
     {0x0017, "secp256r1 (NIST P-256)", 128, COL_RED, NID_X9_62_prime256v1, NID_TYPE_ECDHE, 0},
     {0x0018, "secp384r1 (NIST P-384)", 192, COL_PLAIN, NID_secp384r1, NID_TYPE_ECDHE, 0},
     {0x0019, "secp521r1 (NIST P-521)", 260, COL_PLAIN, NID_secp521r1, NID_TYPE_ECDHE, 0},
-    {0x001a, "brainpoolP256r1", 128, COL_PLAIN, NID_brainpoolP256r1, NID_TYPE_ECDHE, 0},
+    {0x001a, "brainpoolP256r1", 128, COL_YELLOW, NID_brainpoolP256r1, NID_TYPE_ECDHE, 0},
     {0x001b, "brainpoolP384r1", 192, COL_PLAIN, NID_brainpoolP384r1, NID_TYPE_ECDHE, 0},
     {0x001c, "brainpoolP512r1", 256, COL_PLAIN, NID_brainpoolP512r1, NID_TYPE_ECDHE, 0},
-    {0x001d, "x25519", 128, COL_PLAIN, -1, NID_TYPE_X25519, 32},
+    {0x001d, "x25519", 128, COL_YELLOW, -1, NID_TYPE_X25519, 32},
     {0x001e, "x448", 224, COL_PLAIN, -1, NID_TYPE_X448, 56},
-    {0x001f, "brainpoolP256r1tls13", 128, COL_PLAIN, -1, NID_TYPE_BRAINPOOL_TLS13, 0},
+    {0x001f, "brainpoolP256r1tls13", 128, COL_YELLOW, -1, NID_TYPE_BRAINPOOL_TLS13, 0},
     {0x0020, "brainpoolP384r1tls13", 192, COL_PLAIN, -1, NID_TYPE_BRAINPOOL_TLS13, 0},
     {0x0021, "brainpoolP512r1tls13", 256, COL_PLAIN, -1, NID_TYPE_BRAINPOOL_TLS13, 0},
     {0x0029, "curveSM2", 128, COL_RED, NID_sm2, NID_TYPE_ECDHE, 0},
@@ -6186,8 +6193,8 @@ int testSignatureAlgorithms(struct sslCheckOptions *options) {
     {0x0804, "rsa_pss_rsae_sha256", COL_PLAIN},
     {0x0805, "rsa_pss_rsae_sha384", COL_PLAIN},
     {0x0806, "rsa_pss_rsae_sha512", COL_PLAIN},
-    {0x0807, "ed25519", COL_GREEN},
-    {0x0808, "ed448", COL_GREEN},
+    {0x0807, "ed25519", COL_YELLOW},
+    {0x0808, "ed448", COL_PLAIN},
     {0x0809, "rsa_pss_pss_sha256", COL_PLAIN},
     {0x080a, "rsa_pss_pss_sha384", COL_PLAIN},
     {0x080b, "rsa_pss_pss_sha512", COL_PLAIN},

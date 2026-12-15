@@ -107,7 +107,8 @@ There is experimental support for statically building on macOS (formerly named O
 In December 2026 there have been a lot of vague announcements and speculation by various organisations about weaknesses in elliptic curve crypto, but little concrete information. Based on what's been announced and indicated so far:
 
 * P-256 (also known as secp256r1 or prime256v1) is suggested to be broken, so anything using it is now flagged in red.
-* Other pure EC crypto (such as X25519 or X448) are no longer flagged in green.
+* It's less clear whether other ~256-bit curves such as Curve 25519, secp256k1 and sect283k1 are also broken, so they are now flagged in yellow.
+* Other pure EC crypto (such as X448) are no longer flagged in green.
 * Pure quantum groups (ML-KEM-768 and ML-KEM-1024) are no longer flagged as yellow.
 
 All of the above may change when more details are made publicly available.
