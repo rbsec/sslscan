@@ -220,7 +220,9 @@ class FixesTest(unittest.TestCase):
     @unittest.skipUnless(HTTPD, "Apache httpd is not installed")
     def test_apache(self):
         conf = self.dir / "httpd.conf"
-        root = next(l.split('"')[1] for l in self.run_ok(HTTPD, "-V").splitlines() if "HTTPD_ROOT" in l)
+        # It prints this and then fails on Debian and Ubuntu, whose main configuration needs variables set by apachectl.
+        about = subprocess.run([HTTPD, "-V"], capture_output=True, text=True, timeout=60).stdout
+        root = next(l.split('"')[1] for l in about.splitlines() if "HTTPD_ROOT" in l)
         modules = next((d for d in (Path(root, "libexec/apache2"), Path(root, "modules"), Path("/usr/lib/apache2/modules"), Path("/opt/local/lib/apache2/modules"))
                         if (d / "mod_ssl.so").exists()), None)
         if modules is None:
