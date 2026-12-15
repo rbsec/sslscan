@@ -93,7 +93,7 @@ openssl_mingw/libcrypto.a: openssl_mingw/Makefile
 	$(MAKE) -j 10 -C openssl_mingw all CC=$(CC)
 
 sslscan: openssl_mingw/libcrypto.a sslscan.c
-	$(CC) $(CFLAGS) -DVERSION=\"$(VERSION)\" $(DEFINES) $(SECURITY_OPTIONS) $(LINK_OPTIONS) -o sslscan.exe sslscan.c pqc.c json.c export.c openssl_mingw/libssl.a openssl_mingw/libcrypto.a zlib_mingw/libz.a $(LDFLAGS)
+	$(CC) $(CFLAGS) -DVERSION=\"$(VERSION)\" $(DEFINES) $(SECURITY_OPTIONS) $(LINK_OPTIONS) -o sslscan.exe sslscan.c pqc.c json.c export.c targets.c workers.c openssl_mingw/libssl.a openssl_mingw/libcrypto.a zlib_mingw/libz.a $(LDFLAGS)
 	$(CC_PREFIX)strip sslscan.exe
 
 clean:

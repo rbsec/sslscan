@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<?xml-stylesheet href="file:///usr/share/nmap/nmap.xsl" type="text/xsl"?>
+<!-- Nmap 7.95 scan initiated as: nmap -sV -oX - www.example.test 192.0.2.0/28 -->
+<nmaprun scanner="nmap" args="nmap -sV -oX - www.example.test 192.0.2.0/28" start="1" version="7.95" xmloutputversion="1.05">
+<scaninfo type="connect" protocol="tcp" numservices="9" services="22,25,80,443"/>
+<verbose level="0"/>
+<hosthint><status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="192.0.2.200" addrtype="ipv4"/>
+<hostnames><hostname name="hint.example.test" type="user"/></hostnames>
+</hosthint>
+<host starttime="1" endtime="2"><status state="up" reason="syn-ack" reason_ttl="0"/>
+<address addr="192.0.2.1" addrtype="ipv4"/>
+<address addr="02:00:00:00:00:01" addrtype="mac" vendor="A &lt;b&gt; &amp; c"/>
+<hostnames>
+<hostname name="ptr.example.test" type="PTR"/>
+<hostname name="www.example.test" type="user"/>
+</hostnames>
+<ports><extraports state="closed" count="990"><extrareasons reason="conn-refused" count="990" proto="tcp" ports="1-21"/></extraports>
+<port protocol="tcp" portid="22"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="ssh" product="OpenSSH" version="9.9" method="probed" conf="10"><cpe>cpe:/a:openbsd:openssh:9.9</cpe></service><script id="ssh-hostkey" output="&#xa;  256 aa&#45;bb (ED25519)"><table><elem key="type">ssh-ed25519</elem></table></script></port>
+<port protocol="tcp" portid="25"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="smtp" method="probed" conf="10"/></port>
+<port protocol="tcp" portid="80"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="http" method="probed" conf="10"/></port>
+<port protocol="tcp" portid="443"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="http" product="nginx" tunnel="ssl" method="probed" conf="10"/></port>
+<port protocol="tcp" portid="993"><state state="closed" reason="conn-refused" reason_ttl="0"/><service name="imaps" method="table" conf="3"/></port>
+<port protocol="tcp" portid="8443"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="https-alt" method="table" conf="3"/></port>
+<port protocol="tcp" portid="9443"><state state="open" reason="syn-ack" reason_ttl="0"/></port>
+<port protocol="udp" portid="500"><state state="open" reason="udp-response" reason_ttl="0"/><service name="isakmp" method="probed" conf="10"/></port>
+<port protocol="udp" portid="4500"><state state="open|filtered" reason="no-response" reason_ttl="0"/><service name="nat-t-ike" method="table" conf="3"/></port>
+</ports>
+<times srtt="100" rttvar="100" to="100000"/>
+</host>
+<host><status state="up" reason="syn-ack" reason_ttl="0"/>
+<address addr="2001:db8::5" addrtype="ipv6"/>
+<hostnames><hostname name="bad name&#10;" type="user"/></hostnames>
+<ports>
+<port protocol="tcp" portid="443"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="https" method="table" conf="3"/></port>
+</ports>
+</host>
+<host><status state="up" reason="syn-ack" reason_ttl="0"/>
+<address addr="192.0.2.1" addrtype="ipv4"/>
+<hostnames><hostname name="WWW.example.test" type="user"/></hostnames>
+<ports>
+<port protocol="tcp" portid="443"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="https" method="table" conf="3"/></port>
+</ports>
+</host>
+<runstats><finished time="2" exit="success"/><hosts up="3" down="13" total="16"/></runstats>
+</nmaprun>

@@ -1,0 +1,7 @@
+# Nmap 7.95 scan initiated as: nmap -sV -oG - 192.0.2.0/28
+Host: 192.0.2.1 (ptr.example.test)	Status: Up
+Host: 192.0.2.1 (ptr.example.test)	Ports: 22/open/tcp//ssh//OpenSSH 9.9 (protocol 2.0)/, 25/open/tcp//smtp//Postfix smtpd/, 80/open/tcp//http//Apache httpd 2.4 ((Ubuntu), mod_x)/, 443/open/tcp//ssl|http//nginx 1.27/, 993/closed/tcp//imaps///, 8443/open/tcp//https-alt?///, 9443/open/tcp/////	Ignored State: closed (990)
+Host: 192.0.2.1 (ptr.example.test)	Ports: 500/open/udp//isakmp///, 4500/open|filtered/udp//nat-t-ike///
+Host: 2001:db8::5 ()	Ports: 443/open/tcp//https///	Seq Index: 1	IP ID Seq: 2
+Host: 192.0.2.1 ()	Ports: 443/open/tcp//https///
+# Nmap done at Thu Jan  1 00:00:00 2026 -- 16 IP addresses (3 hosts up) scanned in 1.00 seconds

@@ -191,7 +191,6 @@ struct sslCheckOptions
     int starttls_psql;
     int xmpp_server;
     int sslVersion;
-    int targets;
     int sslbugs;
     int rdp;
     int verbose;
@@ -356,7 +355,6 @@ bs *makeTLSExtensions(struct sslCheckOptions *options, unsigned int include_sign
 void markFoundCiphersuite(unsigned short server_cipher_id, unsigned int tls_version);
 int ocsp_certid_print(BIO *bp, OCSP_CERTID *a, int indent);
 static int ocsp_resp_cb(SSL *s, void *arg);
-void readLine(FILE *, char *, int);
 int readOrLogAndClose(int, void *, size_t, const struct sslCheckOptions *);
 char *resolveCipherID(unsigned short cipher_id, int *cipher_bits);
 static int password_callback(char *, int, int, void *);

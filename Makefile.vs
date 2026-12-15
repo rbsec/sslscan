@@ -15,10 +15,16 @@ json.obj: json.c
 export.obj: export.c
 	cl.exe $(CFLAGS) /c export.c
 
-sslscan.exe: sslscan.obj pqc.obj json.obj export.obj
-	link.exe $(LFLAGS) /out:sslscan.exe sslscan.obj pqc.obj json.obj export.obj $(OPENSSL_PATH)/out32/libeay32.lib $(OPENSSL_PATH)/out32/ssleay32.lib advapi32.lib gdi32.lib user32.lib ws2_32.lib
+targets.obj: targets.c
+	cl.exe $(CFLAGS) /c targets.c
+
+workers.obj: workers.c
+	cl.exe $(CFLAGS) /c workers.c
+
+sslscan.exe: sslscan.obj pqc.obj json.obj export.obj targets.obj workers.obj
+	link.exe $(LFLAGS) /out:sslscan.exe sslscan.obj pqc.obj json.obj export.obj targets.obj workers.obj $(OPENSSL_PATH)/out32/libeay32.lib $(OPENSSL_PATH)/out32/ssleay32.lib advapi32.lib gdi32.lib user32.lib ws2_32.lib
 
 clean:
-	del sslscan.obj pqc.obj json.obj export.obj sslscan.exe
+	del sslscan.obj pqc.obj json.obj export.obj targets.obj workers.obj sslscan.exe
 
 rebuild: clean all

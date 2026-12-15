@@ -29,12 +29,16 @@ zlib_mingw/
 tests/test_pqc
 tests/test_json
 tests/test_export
+tests/test_targets
+tests/test_workers
 tests/*.dSYM/
 tests/quic_server
 tests/fuzz_pqc
 tests/fuzz_corpus/
 tests/fuzz_json
 tests/fuzz_corpus_json/
+tests/fuzz_targets
+tests/fuzz_corpus_targets/
 crash-*
 leak-*
 timeout-*
