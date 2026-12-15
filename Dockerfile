@@ -1,29 +1,44 @@
-FROM alpine:latest as builder
+# Builds the fully static Linux binary of the releases, and the container image around it.
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS builder
 
-# Ensure no packages are cached before we try to do an update.
-RUN apk cache clean 2> /dev/null || exit 0
+RUN apk add --no-cache ca-certificates-bundle curl gcc libc-dev linux-headers make perl
 
-RUN apk update && apk add gcc make ca-certificates git libc-dev linux-headers openssl perl zlib-dev
-RUN update-ca-certificates
+WORKDIR /builddir
+COPY . .
 
-ADD . builddir
+# The version to print; without it, the one in the Changelog.
+ARG VERSION=
+RUN make static RELEASE_BUILD=TRUE ${VERSION:+GIT_VERSION="$VERSION"} && strip --strip-all sslscan
 
-# Make a static build of sslscan, then strip it of debugging symbols.
-RUN cd builddir && make static
-RUN strip --strip-all /builddir/sslscan
+# A static binary asks for no program interpreter.
+RUN ./sslscan --version && if readelf -l sslscan | grep INTERP; then echo "sslscan is not static"; exit 1; fi
 
-# Print the output of ldd so we can see what dynamic libraries that sslscan is still dependent upon.
-RUN echo "ldd output:" && ldd /builddir/sslscan
-RUN echo "ls -al output:" && ls -al /builddir/sslscan
+RUN mkdir licenses && cp LICENSE licenses/sslscan.txt && cp openssl/LICENSE.txt licenses/OpenSSL.txt && \
+    cp zlib/LICENSE licenses/zlib.txt && cp tools/licenses/musl.txt licenses/musl.txt
+
+
+# The OpenSSL command line tool, as a server for the smoke test.  Only built for the next stage.
+FROM builder AS openssl-tool
+RUN make openssl-tool RELEASE_BUILD=TRUE
+
+
+# The files that the release workflow takes out: docker build --target=export --output=type=local,dest=out .
+FROM scratch AS export
+COPY --from=builder /builddir/sslscan /sslscan
+COPY --from=builder /builddir/licenses /licenses
+COPY --from=openssl-tool /builddir/openssl/apps/openssl /openssl
 
 
 # Start with an empty container for our final build.
 FROM scratch
 
-# Copy over the sslscan executable from the intermediate build container, along with the dynamic libraries it is dependent upon (see output of ldd, above).
+LABEL org.opencontainers.image.source="https://github.com/sourcefrenchy/sslscan-pqc" \
+      org.opencontainers.image.description="TLS scanner that checks post-quantum readiness" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
+
 COPY --from=builder /builddir/sslscan /sslscan
-COPY --from=builder /usr/lib/libz.so.1 /lib/libz.so.1
-COPY --from=builder /lib/ld-musl-*.so.1 /lib/
+COPY --from=builder /builddir/licenses /licenses
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 
 # Drop root privileges.
 USER 65535:65535

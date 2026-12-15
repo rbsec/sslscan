@@ -1,1 +1,10 @@
-openssl
+# Only what the build needs, so that scan results or other private files never get into an image.
+*
+!*.c
+!*.h
+!Makefile
+!deps.mk
+!Changelog
+!LICENSE
+!tools/fetch_dep.sh
+!tools/licenses

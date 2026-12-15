@@ -1,11 +1,13 @@
 # set gcc as default if CC is not set
 
-GIT_VERSION = $(shell git describe --tags --always --dirty=-wip)
+GIT_VERSION = $(shell git describe --tags --always --dirty=-wip 2>/dev/null)
 
 # Ugly hack to get version if git isn't installed
 ifeq ($(GIT_VERSION),)
-  GIT_VERSION = $(shell grep -E -o -m 1 "[0-9]+\.[0-9]+\.[0-9]+" Changelog)
+  GIT_VERSION = $(shell grep -E -o -m 1 "[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+[0-9]+)?" Changelog)
 endif
+
+include deps.mk
 
 # Detect OS
 OS := $(shell uname)
@@ -86,6 +88,14 @@ ifeq ($(OS), SunOS)
 	LIBS += -lsocket -lnsl
 endif
 GIT_VERSION  := $(GIT_VERSION)-static
+ifeq ($(RELEASE_BUILD), TRUE)
+LIBS         := $(patsubst -lz,./zlib/libz.a,$(LIBS))
+ifeq ($(OS), Linux)
+# Runs on any distribution, if the C library is musl: glibc can't look up names in a static program.  musl's threads get a
+# stack of 128 KiB unless the program asks for more here.
+LDFLAGS      += -static-pie -Wl,-z,stack-size=8388608
+endif
+endif
 else
 # for dynamic linking
 LDFLAGS   += -L/usr/local/lib -L/usr/local/ssl/lib -L/usr/local/opt/openssl/lib -L/opt/local/lib
@@ -104,7 +114,7 @@ ifeq (,$(findstring -j,$(MAKEFLAGS)))
         endif
 endif
 
-.PHONY: all check analyze sslscan clean realclean install uninstall static opensslpull
+.PHONY: all check analyze sslscan clean realclean install uninstall static opensslpull openssl-tool
 
 all: sslscan
 	@echo
@@ -139,26 +149,39 @@ uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/sslscan
 	rm -f $(DESTDIR)$(MAN1DIR)/sslscan.1
 
-.openssl.is.fresh: opensslpull
+# RELEASE_BUILD=TRUE also links zlib statically, and on Linux the C library.
+ifeq ($(RELEASE_BUILD), TRUE)
+ZLIB_BUILD = zlib/libz.a
+ZLIB_FLAGS = --with-zlib-include=$(CURDIR)/zlib --with-zlib-lib=$(CURDIR)/zlib
+endif
+
+zlib/libz.a: deps.mk
+	./tools/fetch_dep.sh $(ZLIB_URL) $(ZLIB_SHA256) zlib
+	cd ./zlib && CFLAGS="-O3 -fPIC -fstack-protector-all" ./configure --static
+	$(MAKE) -C zlib libz.a
+
+opensslpull: $(ZLIB_BUILD)
+	./tools/fetch_dep.sh $(OPENSSL_URL) $(OPENSSL_SHA256) openssl "$(RELEASE_BUILD) $(OPENSSL_OPTIONS)"
+
+# The recipe changes nothing if the sources were already there, so OpenSSL is then not built again.
+openssl/.fetched: opensslpull
 	@true
 
-opensslpull:
-	upstream=`git ls-remote https://github.com/openssl/openssl | grep -Eo '(openssl-3\.5\.[0-9]+)' | sort -V | tail -n 1` ; \
-	if [ -d openssl -a -d openssl/.git ]; then \
-		if [ "$$upstream" != "`cd ./openssl && git describe --exact-match --tags`" ]; then \
-			cd ./openssl && git fetch --depth 1 origin refs/tags/$$upstream:refs/tags/$$upstream && git checkout $$upstream && touch ../.openssl.is.fresh ; \
-		fi \
-	else \
-		git clone --depth 1 -b $$upstream https://github.com/openssl/openssl ./openssl && cd ./openssl && touch ../.openssl.is.fresh ; \
-	fi
-
-openssl/Makefile: .openssl.is.fresh
-	cd ./openssl; ./Configure -v -fstack-protector-all -D_FORTIFY_SOURCE=2 -fPIC no-shared enable-weak-ssl-ciphers zlib
+# Only root can write to these directories, and the system's CA certificates are in /etc/ssl on most systems.
+openssl/Makefile: openssl/.fetched
+	cd ./openssl; ./Configure -v -fstack-protector-all -D_FORTIFY_SOURCE=2 -fPIC --prefix=/usr --openssldir=/etc/ssl $(OPENSSL_OPTIONS) $(ZLIB_FLAGS)
 
 openssl/libcrypto.a: openssl/Makefile
 	$(MAKE) $(JOBS_ARG) -C openssl depend
 	$(MAKE) $(JOBS_ARG) -C openssl build_libs
 #	$(MAKE) $(JOBS_ARG) -C openssl test # Disabled because this takes 45+ minutes for OpenSSL v1.1.1.
+
+# The command line tool of the same OpenSSL, as a server for tests/smoke_release.py.
+ifeq ($(RELEASE_BUILD)$(OS), TRUELinux)
+TOOL_LDFLAGS = LDFLAGS=-static
+endif
+openssl-tool: openssl/libcrypto.a
+	$(MAKE) $(JOBS_ARG) -C openssl apps/openssl $(TOOL_LDFLAGS)
 
 static: openssl/libcrypto.a
 	$(MAKE) $(JOBS_ARG) sslscan STATIC_BUILD=TRUE
@@ -202,4 +225,4 @@ clean:
 
 realclean: clean
 	if [ -d openssl ]; then ( rm -rf openssl ); fi;
-	rm -f .openssl.is.fresh
+	rm -rf zlib

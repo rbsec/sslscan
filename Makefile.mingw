@@ -39,7 +39,18 @@ ifndef CC
   $(error "Failed to determine the compiler!")
 endif
 
-.PHONY: clean
+.PHONY: clean opensslpull zlibpull openssl-tool
+
+include deps.mk
+
+# The same sources as in Makefile, where the list must stay on one line.
+SRCS := $(shell sed -n 's/^SRCS *= *//p' Makefile)
+ifeq ($(SRCS),)
+  $(error "Makefile has no SRCS line!")
+endif
+
+# Directories that only an administrator can write to.  Given to make, as Configure on Linux rejects Windows paths.
+OPENSSL_DIRS = OPENSSLDIR=C:/Windows/System32/sslscan ENGINESDIR=C:/Windows/System32/sslscan MODULESDIR=C:/Windows/System32/sslscan
 
 # Enable security options like stack protectors and variable formatting checks.
 # Sadly, we can't use -pie, because MinGW produces a broken executable when
@@ -53,50 +64,43 @@ CFLAGS += -Iopenssl_mingw/include -D__USE_GNU -DOPENSSL_NO_SSL2 -Wno-deprecated-
 LDFLAGS += -lws2_32 -lgdi32 -lcrypt32
 
 # Set the version string for the program.
-VERSION = "$(shell grep -E -o -m 1 '[0-9]+\.[0-9]+\.[0-9]+(\-[a-z]+[0-9]+)?' Changelog) Windows $(ARCHITECTURE) (Mingw)"
+VERSION = "$(or $(GIT_VERSION),$(shell grep -E -o -m 1 '[0-9]+\.[0-9]+\.[0-9]+(\-[a-z]+[0-9]+)?' Changelog)) Windows $(ARCHITECTURE) (Mingw)"
 
 
 all: sslscan
 
-.openssl_mingw.is.fresh: opensslpull
-	true
-
 zlibpull:
-#	If the zlib dir already exists, issue a pull, otherwise clone it from GitHub.  Either way, check out the latest tag.
-	if [ -d zlib_mingw -a -d zlib_mingw/.git ]; then \
-		cd ./zlib_mingw && git pull && git checkout tags/`git describe --abbrev=0 --tags` ; \
-	else \
-		git clone -b master --depth 1 https://github.com/madler/zlib ./zlib_mingw && cd ./zlib_mingw && git checkout tags/`git describe --abbrev=0` ; \
-	fi
+	./tools/fetch_dep.sh $(ZLIB_URL) $(ZLIB_SHA256) zlib_mingw "$(OPENSSL_TARGET)"
 
 opensslpull:
-	# OpenSSL 3.5.5 breaks the build, so stick on 3.5.4 for now until 3.5.6 is released to fix it
-	# https://github.com/openssl/openssl/issues/29818
-	# upstream=`git ls-remote https://github.com/openssl/openssl | grep -Eo '(openssl-3\.5\.[0-9]+)' | sort -V | tail -n 1` ; \
-	upstream='openssl-3.5.4' ; \
-	if [ -d openssl_mingw -a -d openssl_mingw/.git ]; then \
-		if [ "$$upstream" != "`cd ./openssl_mingw && git describe --exact-match --tags`" ]; then \
-			cd ./openssl_mingw && git fetch --depth 1 origin refs/tags/$$upstream:refs/tags/$$upstream && git checkout $$upstream && touch ../.openssl_mingw.is.fresh ; \
-		fi \
-	else \
-		git clone --depth 1 -b $$upstream https://github.com/openssl/openssl ./openssl_mingw && cd ./openssl_mingw && touch ../.openssl_mingw.is.fresh ; \
-	fi
+	./tools/fetch_dep.sh $(OPENSSL_URL) $(OPENSSL_SHA256) openssl_mingw "$(OPENSSL_TARGET) $(OPENSSL_OPTIONS)"
 
-zlib_mingw/libz.a: zlibpull
-	cd ./zlib_mingw; make -f win32/Makefile.gcc PREFIX=$(CC_PREFIX)
+# These recipes change nothing if the sources were already there, so the libraries are then not built again.
+zlib_mingw/.fetched: zlibpull
+	@true
 
-openssl_mingw/Makefile: .openssl_mingw.is.fresh zlib_mingw/libz.a
-	cd ./openssl_mingw; ./Configure --cross-compile-prefix=$(CC_PREFIX) --with-zlib-include=`pwd`/../zlib_mingw --with-zlib-lib=`pwd`/../zlib_mingw -fstack-protector-all -D_FORTIFY_SOURCE=2 $(OPENSSL_TARGET) no-shared enable-weak-ssl-ciphers enable-ssl2 zlib
+openssl_mingw/.fetched: opensslpull
+	@true
+
+zlib_mingw/libz.a: zlib_mingw/.fetched
+	$(MAKE) -C zlib_mingw -f win32/Makefile.gcc PREFIX=$(CC_PREFIX) libz.a
+
+openssl_mingw/Makefile: openssl_mingw/.fetched zlib_mingw/libz.a
+	cd ./openssl_mingw; ./Configure --cross-compile-prefix=$(CC_PREFIX) --with-zlib-include=`pwd`/../zlib_mingw --with-zlib-lib=`pwd`/../zlib_mingw -fstack-protector-all -D_FORTIFY_SOURCE=2 $(OPENSSL_TARGET) $(OPENSSL_OPTIONS)
 
 openssl_mingw/libcrypto.a: openssl_mingw/Makefile
-	$(MAKE) -C openssl_mingw depend CC=$(CC)
-	$(MAKE) -j 10 -C openssl_mingw all CC=$(CC)
+	$(MAKE) -C openssl_mingw depend CC=$(CC) $(OPENSSL_DIRS)
+	$(MAKE) -j 10 -C openssl_mingw build_libs CC=$(CC) $(OPENSSL_DIRS)
 
-sslscan: openssl_mingw/libcrypto.a sslscan.c
-	$(CC) $(CFLAGS) -DVERSION=\"$(VERSION)\" $(DEFINES) $(SECURITY_OPTIONS) $(LINK_OPTIONS) -o sslscan.exe sslscan.c pqc.c json.c export.c openssl_mingw/libssl.a openssl_mingw/libcrypto.a zlib_mingw/libz.a $(LDFLAGS)
+# The command line tool of the same OpenSSL, as a server for tests/smoke_release.py.
+openssl-tool: openssl_mingw/libcrypto.a
+	$(MAKE) -j 10 -C openssl_mingw apps/openssl.exe CC=$(CC) $(OPENSSL_DIRS) LDFLAGS=-static
+
+sslscan: openssl_mingw/libcrypto.a $(SRCS)
+	$(CC) $(CFLAGS) -DVERSION=\"$(VERSION)\" $(DEFINES) $(SECURITY_OPTIONS) $(LINK_OPTIONS) -o sslscan.exe $(SRCS) openssl_mingw/libssl.a openssl_mingw/libcrypto.a zlib_mingw/libz.a $(LDFLAGS)
 	$(CC_PREFIX)strip sslscan.exe
 
 clean:
-	rm -f *.o sslscan.exe .openssl_mingw.is.fresh
+	rm -f *.o sslscan.exe
 	if [ -f openssl_mingw/Makefile ]; then $(MAKE) -C openssl_mingw clean; fi
 	if [ -f zlib_mingw/win32/Makefile.gcc ]; then $(MAKE) -C zlib_mingw -f win32/Makefile.gcc clean; fi

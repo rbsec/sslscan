@@ -1,0 +1,366 @@
+name: release
+
+# A tag such as 2.2.4-pqc3 publishes a release.  Starting the workflow by hand does the same builds and tests, but
+# publishes nothing: the files are artifacts of the run.
+on:
+  push:
+    tags: ['2.*-pqc*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      commit-time: ${{ steps.version.outputs.commit-time }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: choose the version
+        id: version
+        run: |
+          changelog=$(awk '/^Version:/ { print $2; exit }' Changelog)
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            version=$GITHUB_REF_NAME
+            if [ "$version" != "$changelog" ]; then
+              echo "::error::The tag is $version, but the Changelog starts with $changelog."
+              exit 1
+            fi
+          else
+            version=$changelog-dryrun.${GITHUB_SHA::7}
+          fi
+          if ! [[ $version =~ ^2\.[0-9]+\.[0-9]+-pqc[0-9]+(-dryrun\.[0-9a-f]{7})?$ ]]; then
+            echo "::error::$version is not a version such as 2.2.4-pqc3."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit-time=$(git show -s --format=%ct HEAD)" >> "$GITHUB_OUTPUT"
+      - name: write the release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            echo "## Changes"
+            echo
+            # The newest section of the Changelog.  GitHub would hide <id> and the like as HTML.
+            awk '/^Version:/ && n++ { exit } /^[ \t]+> / { sub(/^[ \t]+> /, "- "); gsub(/</, "\\&lt;"); print }' Changelog
+            echo
+            echo "## Check a download"
+            echo
+            echo '```'
+            echo "sha256sum --check --ignore-missing SHA256SUMS"
+            echo "gh attestation verify sslscan-pqc-$VERSION-linux-x64.tar.gz --repo $GITHUB_REPOSITORY"
+            echo '```'
+            echo
+            echo "Container image: \`ghcr.io/$GITHUB_REPOSITORY:$VERSION\`"
+          } > notes.md
+          cat notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: notes.md
+          if-no-files-found: error
+
+  # The binary and the container image come out of the same build.
+  linux:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-26.04 }
+          - { arch: arm64, runner: ubuntu-26.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.commit-time }}
+      DEBIAN: debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab
+      FEDORA: fedora:latest@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      ALPINE: alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: build
+        run: |
+          # Docker's own provenance would turn the image into an index, which the combined image below can't hold.
+          build() { docker build --provenance=false --sbom=false --build-arg "VERSION=$VERSION" "$@" .; }
+          build --target export --output type=local,dest=out
+          build --tag sslscan-pqc:test
+          python3 tools/package_release.py "$VERSION" "linux-$ARCH" out/sslscan dist \
+            OpenSSL=out/licenses/OpenSSL.txt zlib=out/licenses/zlib.txt musl=out/licenses/musl.txt
+          mkdir unpacked
+          tar -xzf "dist/sslscan-pqc-$VERSION-linux-$ARCH.tar.gz" -C unpacked --strip-components=1
+      - name: smoke test on this system (Ubuntu)
+        run: |
+          python3 tests/smoke_release.py --openssl out/openssl --version "$VERSION" --ipv6 \
+            --install-ca 'sudo cp {ca} /usr/local/share/ca-certificates/sslscan-smoke.crt && sudo update-ca-certificates' unpacked/sslscan
+      - name: smoke test on Fedora, and on Debian without CA certificates
+        run: |
+          python3 tests/smoke_release.py --openssl out/openssl --version "$VERSION" --image "$FEDORA" unpacked/sslscan
+          python3 tests/smoke_release.py --openssl out/openssl --version "$VERSION" --image "$DEBIAN" --no-cas unpacked/sslscan
+      - name: smoke test of the container image
+        run: |
+          python3 tests/smoke_release.py --openssl out/openssl --version "$VERSION" --image sslscan-pqc:test --ipv6 \
+            --ca-path /etc/ssl/certs/ca-certificates.crt --dns-image "$ALPINE"
+          docker save --output "image-$ARCH.tar" sslscan-pqc:test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-linux-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.arch }}
+          path: image-${{ matrix.arch }}.tar
+          if-no-files-found: error
+
+  macos:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: macos-26-intel }
+          - { arch: arm64, runner: macos-26 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.commit-time }}
+      MACOSX_DEPLOYMENT_TARGET: '11.0' # For the compiler and the linker, the same as -mmacosx-version-min.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: build
+        run: |
+          make static openssl-tool RELEASE_BUILD=TRUE "GIT_VERSION=$VERSION"
+          strip sslscan
+          codesign --sign - --force sslscan # Stripping breaks the signature, which Apple silicon needs.
+      - name: check what the binary needs
+        run: |
+          file sslscan
+          otool -L sslscan
+          if otool -L sslscan | tail -n +2 | grep -v '^[[:space:]]*/usr/lib/'; then
+            echo "::error::sslscan needs a library that is not part of macOS."
+            exit 1
+          fi
+          otool -l sslscan | grep -E 'minos 11\.0$'
+          codesign --verify --strict sslscan
+      - name: package
+        run: |
+          python3 tools/package_release.py "$VERSION" "macos-$ARCH" sslscan dist OpenSSL=openssl/LICENSE.txt zlib=zlib/LICENSE
+          mkdir unpacked
+          tar -xzf "dist/sslscan-pqc-$VERSION-macos-$ARCH.tar.gz" -C unpacked --strip-components=1
+      - name: smoke test
+        run: |
+          python3 tests/smoke_release.py --openssl openssl/apps/openssl --version "$VERSION" --ipv6 \
+            --install-ca "sudo sh -c 'cat {ca} >> /etc/ssl/cert.pem'" unpacked/sslscan
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-macos-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+
+  windows-build:
+    needs: prepare
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.commit-time }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install mingw-w64
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq mingw-w64
+      - name: build
+        run: make -f Makefile.mingw all openssl-tool "GIT_VERSION=$VERSION"
+      - name: check what the binary needs
+        run: |
+          x86_64-w64-mingw32-objdump -p sslscan.exe | grep 'DLL Name' | tee dlls.txt
+          if grep -iE 'DLL Name: (lib|zlib|ssl)' dlls.txt; then
+            echo "::error::sslscan.exe needs a DLL that is not part of Windows."
+            exit 1
+          fi
+          strings sslscan.exe > strings.txt
+          grep -F 'OPENSSLDIR: "C:/Windows/System32/sslscan"' strings.txt
+          if grep -F /usr/local strings.txt; then
+            echo "::error::sslscan.exe would look for files in C:\\usr\\local, which any user can create."
+            exit 1
+          fi
+      - name: package
+        run: |
+          python3 tools/package_release.py "$VERSION" windows-x64 sslscan.exe dist OpenSSL=openssl_mingw/LICENSE.txt \
+            zlib=zlib_mingw/LICENSE mingw-w64=/usr/share/doc/mingw-w64-x86-64-dev/copyright
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-windows-x64
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-openssl # Only for the smoke test.
+          path: openssl_mingw/apps/openssl.exe
+          if-no-files-found: error
+
+  windows-test:
+    needs: [prepare, windows-build]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archive-windows-x64
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-openssl
+          path: tool
+      - name: smoke test
+        run: |
+          python -m zipfile -e "dist/sslscan-pqc-$VERSION-windows-x64.zip" unpacked
+          python tests/smoke_release.py --openssl tool/openssl.exe --version "$VERSION" \
+            --install-ca 'certutil -addstore -f Root "{ca}"' "unpacked/sslscan-pqc-$VERSION-windows-x64/sslscan.exe"
+
+  # Everything that a release needs, also in a dry run.
+  collect:
+    needs: [prepare, linux, macos, windows-test]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archive-*
+          path: dist
+          merge-multiple: true
+      - name: write SHA256SUMS
+        run: |
+          cd dist
+          sha256sum "sslscan-pqc-$VERSION-"{linux-x64.tar.gz,linux-arm64.tar.gz,macos-x64.tar.gz,macos-arm64.tar.gz,windows-x64.zip} | tee SHA256SUMS
+          if [ "$(ls | wc -l)" -ne 6 ]; then
+            echo "::error::There are files that don't belong in a release."
+            ls
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: dist/
+          if-no-files-found: error
+
+  publish-image:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [prepare, collect]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      packages: write # Push the image and its attestation.
+      id-token: write # Sign the attestation.
+      attestations: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-*
+          merge-multiple: true
+      - name: push the images that were tested
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for arch in x64 arm64; do
+            docker load --input "image-$arch.tar"
+            docker tag sslscan-pqc:test "$IMAGE:$VERSION-$arch"
+            docker push "$IMAGE:$VERSION-$arch"
+          done
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE:$VERSION-x64" "$IMAGE:$VERSION-arm64"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -er .digest)
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false # It would need one more permission.
+      - name: move the latest tag
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+      - if: always()
+        run: docker logout ghcr.io
+
+  publish-release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [prepare, collect, publish-image]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # Create the release.
+      id-token: write # Sign the attestation.
+      attestations: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notes
+      - name: check the files
+        run: cd dist && sha256sum --check --strict SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api "repos/$GH_REPO/commits/tags/$VERSION" --jq .sha)" != "$GITHUB_SHA" ]; then
+            echo "::error::The tag $VERSION was moved after this run started."
+            exit 1
+          fi
+          # A run that failed here before leaves a draft behind.  Never touch a published release.
+          draft=$(gh release view "$VERSION" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          case $draft in
+            true) gh release delete "$VERSION" --yes ;;
+            false) echo "::error::The release $VERSION already exists."; exit 1 ;;
+          esac
+          # Nobody can see the release until all files are there.
+          gh release create "$VERSION" --verify-tag --draft --title "sslscan-pqc $VERSION" --notes-file notes.md dist/*
+          gh release edit "$VERSION" --draft=false --latest
