@@ -29,6 +29,52 @@ jobs:
           CC: ${{ matrix.cc }}
       - name: test certificate names
         run: python3 docker_test/test_certificate_names.py
+      - name: upload static linux binary
+        if: matrix.cc == 'gcc'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sslscan-linux-amd64-static
+          path: |
+            sslscan
+            sslscan.1
+          if-no-files-found: error
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sslscan-linux-amd64-static
+          path: dist
+      - name: package static linux binary
+        run: |
+          set -euo pipefail
+          chmod +x dist/sslscan
+          # Fail early if the uploaded binary cannot run.
+          ./dist/sslscan --version
+
+          tarball="sslscan-${GITHUB_REF_NAME}-linux-amd64.tar.gz"
+          tar -czf "$tarball" -C dist sslscan sslscan.1
+          sha256sum "$tarball" > "$tarball.sha256"
+          cat "$tarball.sha256"
+      - name: attach binary to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tarball="sslscan-${GITHUB_REF_NAME}-linux-amd64.tar.gz"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$tarball" "$tarball.sha256" --clobber
+          else
+            # The tag can be pushed before the release exists; create it so the
+            # Linux assets always end up on a release page.
+            gh release create "$GITHUB_REF_NAME" "$tarball" "$tarball.sha256" \
+              --title "$GITHUB_REF_NAME" --generate-notes
+          fi
   build_mingw:
     runs-on: ubuntu-latest
     steps:
