@@ -5497,6 +5497,30 @@ bs *getServerHello(int s) {
   return NULL;
 }
 
+/* Returns the group in the key_share extension of a TLSv1.3 ServerHello or HelloRetryRequest, or 0 if there is no such extension.  Both messages start the extension with the group ID (RFC 9846, section 4.3.8). */
+uint16_t getServerHelloKeyShareGroup(bs *server_hello) {
+  /* Skip the record header (5), handshake header (4), version (2) and random (32) to reach the session ID length. */
+  size_t session_id_len = bs_get_byte(server_hello, 43);
+
+  /* Skip the session ID, ciphersuite (2) and compression method (1) to reach the extensions. */
+  size_t offset = 44 + session_id_len + 3;
+  size_t extensions_end = offset + 2 + (bs_get_byte(server_hello, offset) << 8 | bs_get_byte(server_hello, offset + 1));
+  offset += 2;
+
+  while ((offset + 4 <= extensions_end) && (offset + 4 <= bs_get_len(server_hello))) {
+    unsigned int extension_type = bs_get_byte(server_hello, offset) << 8 | bs_get_byte(server_hello, offset + 1);
+    unsigned int extension_len = bs_get_byte(server_hello, offset + 2) << 8 | bs_get_byte(server_hello, offset + 3);
+
+    /* The key_share extension is type 51. */
+    if ((extension_type == 51) && (extension_len >= 2))
+      return bs_get_byte(server_hello, offset + 4) << 8 | bs_get_byte(server_hello, offset + 5);
+
+    offset += 4 + extension_len;
+  }
+
+  return 0;
+}
+
 /* Returns a byte string (which the caller must later bs_free()) containing a TLS Client Hello message.  The 'tls_version' must be one of the TLSv1_? constants.  The specified ciphersuite list and TLS extensions will be included.  */
 bs *makeClientHello(struct sslCheckOptions *options, unsigned int tls_version, bs *ciphersuite_list, bs *tls_extensions) {
   bs *client_hello = NULL;
@@ -6151,6 +6175,14 @@ int testSupportedGroups(struct sslCheckOptions *options) {
         /* Check that the named_curve result is the group we requested. */
         uint16_t server_group_id = bs_get_byte(tls_record, handshake_type_offset + 5) << 8 | bs_get_byte(tls_record, handshake_type_offset + 6);
         if (server_group_id != group_id) {
+          bs_free(&tls_record);
+          CLOSE(s);
+          continue;
+        }
+      } else {
+        /* Some servers (such as wolfSSL before v5.9.4) answer a group they do not support with a HelloRetryRequest for a different one, instead of an alert.  A HelloRetryRequest with no key_share extension only asks for a cookie, so that is not a rejection of the group. */
+        uint16_t server_group_id = getServerHelloKeyShareGroup(tls_record);
+        if ((server_group_id != 0) && (server_group_id != group_id)) {
           bs_free(&tls_record);
           CLOSE(s);
           continue;

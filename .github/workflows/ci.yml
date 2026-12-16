@@ -29,6 +29,8 @@ jobs:
           CC: ${{ matrix.cc }}
       - name: test certificate names
         run: python3 docker_test/test_certificate_names.py
+      - name: test TLSv1.3 group selection
+        run: python3 docker_test/test_tls13_group_selection.py
   build_mingw:
     runs-on: ubuntu-latest
     steps:

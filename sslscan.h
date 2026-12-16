@@ -325,6 +325,7 @@ int fileExists(char *);
 void findMissingCiphers();
 char *getPrintableTLSName(unsigned int tls_version);
 bs *getServerHello(int s);
+uint16_t getServerHelloKeyShareGroup(bs *server_hello);
 bs *makeCiphersuiteListAll(unsigned int tls_version);
 bs *makeCiphersuiteListTLS13All();
 bs *makeCiphersuiteListMissing(unsigned int tls_version);
