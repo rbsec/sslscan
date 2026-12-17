@@ -1,12 +1,24 @@
 Changelog
 =========
 
+Version: 2.2.5
+Date   : 17/12/2026
+Author : rbsec <robin@rbsec.net>
+Changes: The following are a list of changes
+       > Flag P-256 as weak (red)
+       > Flag other ~256 bit ECC as potentially weak (yellow)
+       > Don't flag pure ECC (such as X448 as green)
+       > Don't flag pure ML-KEM groups as yellow
+       > Fix an incorrect key share order for X255519Kyber768Draf00 (credit QuantIntellect)
+       > Detect servers only supporting pure ML-KEM / SecP*ML-KEM (credit rusakovichma)
+       > Work around servers that falsely report groups like wolfSSL (credit SuperMohit)
+       
 Version: 2.2.4
 Date   : 14/11/2026
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Fix output for certs with multiple CNs (credit hakarrr)
-		 > Flag X25519Kyber768Draft00 as yellow in output as its obsolete
+       > Fix output for certs with multiple CNs (credit hakarrr)
+       > Flag X25519Kyber768Draft00 as yellow in output as its obsolete
        > Don't sent some unnecessary suites in hardcoded handshakes (credit jalilm)
        > Fix broken ClientHello for TLSv1.3 (reported by Georgios Feretzakis)
 
@@ -14,28 +26,28 @@ Version: 2.2.3
 Date   : 17/09/2026
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Ignore SIGPIPE to prevent crashes (credit MarcT512)
-		 > Add --all-groups flag to scan on all TLS protocols (credit jalilm)
+       > Ignore SIGPIPE to prevent crashes (credit MarcT512)
+       > Add --all-groups flag to scan on all TLS protocols (credit jalilm)
 
 Version: 2.2.2
 Date   : 30/03/2026
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Respect the -j option when building OpenSSL (credit hlein)
+       > Respect the -j option when building OpenSSL (credit hlein)
 
 Version: 2.2.1
 Date   : 30/11/2025
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Add the "strength" field to the XML output for groups
-		 > Add support for PQ hybrid key exchange groups (credit malhotrag)
-		 > Show Show PQ groups in cipher output (credit nuxi)
+       > Add the "strength" field to the XML output for groups
+       > Add support for PQ hybrid key exchange groups (credit malhotrag)
+       > Show Show PQ groups in cipher output (credit nuxi)
 
 Version: 2.2.0
 Date   : 15/06/2025
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > OpenSSL 3.5 is now the minimum version to build against (credit tetlowgm)
+       > OpenSSL 3.5 is now the minimum version to build against (credit tetlowgm)
        > Various code cleanup dropping support for legacy OpenSSL versions (credit tetlowgm)
        > Handle some servers that rejecting large ClientHello messages (credit jtesta)
        > Add support for new post-quantum groups (credit jtesta)
@@ -45,200 +57,200 @@ Version: 2.1.6
 Date   : 02/12/2024
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Flag CCM8 ciphers as weak and manually override their displayed
-		 bit strength to match newer versions of OpenSSL
-		 See https://github.com/openssl/openssl/pull/16652
+       > Flag CCM8 ciphers as weak and manually override their displayed
+       bit strength to match newer versions of OpenSSL
+       See https://github.com/openssl/openssl/pull/16652
 
 Version: 2.1.5
 Date   : 21/09/2024
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Various build improvements
-		 > Makefile improvements
+       > Various build improvements
+       > Makefile improvements
 
 Version: 2.1.4
 Date   : 16/06/2024
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Display the full cert chain --show-certificates (credit fhtino)
+       > Display the full cert chain --show-certificates (credit fhtino)
 
 Version: 2.1.3
 Date   : 21/01/2024
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Enable quiet shutdown for scanning (credit jarnfast)
-		 > Fix Docker build on non-x64 architectures (credit jtesta)
+       > Enable quiet shutdown for scanning (credit jarnfast)
+       > Fix Docker build on non-x64 architectures (credit jtesta)
 
 Version: 2.1.2
 Date   : 14/11/2023
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Fix certificate and cipher enumeration when unsafe renegotiation is
-		 required(credit jtesta)
+       > Fix certificate and cipher enumeration when unsafe renegotiation is
+       required(credit jtesta)
 
 Version: 2.1.1
 Date   : 19/09/2023
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Work around several dodgy TLS implementations (credit jtesta)
+       > Work around several dodgy TLS implementations (credit jtesta)
 
 Version: 2.1.0
 Date   : 05/09/2023
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Build against OpenSSL 3.0 instead of 1.1.0 (credit jtesta)
-		 > Improve CPU detection on OSX (tetlowgm)
+       > Build against OpenSSL 3.0 instead of 1.1.0 (credit jtesta)
+       > Improve CPU detection on OSX (tetlowgm)
 
 Version: 2.0.16
 Date   : 08/04/2023
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Fix incorret detection of TLSv1.3 on Server 2019 (credit jtesta)
-		 > Fix incorrect XML certificate output
+       > Fix incorret detection of TLSv1.3 on Server 2019 (credit jtesta)
+       > Fix incorrect XML certificate output
 
 Version: 2.0.15
 Date   : 03/07/2022
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Obtain certificate info even if we can't connect properly
+       > Obtain certificate info even if we can't connect properly
 
 Version: 2.0.14
 Date   : 23/06/2022
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Strip out https:// from lines in a target file
+       > Strip out https:// from lines in a target file
 
 Version: 2.0.13
 Date   : 03/04/2022
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Fix TLSv1.3 detection against Server 2022 (credit jtesta)
+       > Fix TLSv1.3 detection against Server 2022 (credit jtesta)
 
 Version: 2.0.12
 Date   : 23/02/2022
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Add <not-yet-valid> XML element (credit lucacapacci)
+       > Add <not-yet-valid> XML element (credit lucacapacci)
 
 Version: 2.0.11
 Date   : 16/12/2021
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Add --iana-names option to use IANA/RFC cipher names
-		 > Improve signature algorithm detection
+       > Add --iana-names option to use IANA/RFC cipher names
+       > Improve signature algorithm detection
 
 Version: 2.0.10
 Date   : 27/04/2021
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Add the --connect-timeout option (credit alkalim)
-		 > Fix a typo in output
+       > Add the --connect-timeout option (credit alkalim)
+       > Fix a typo in output
 
 Version: 2.0.9
 Date   : 24/03/2021
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Warn on TLSv1.1, as it's now deprecated by RFC 8996
+       > Warn on TLSv1.1, as it's now deprecated by RFC 8996
 
 Version: 2.0.8
 Date   : 12/02/2021
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Fix a bug with LDAP STARTTLS
-		 > Fix certificate detection on some broken servers
-		 > Fix missing SCSV Fallback in XML output
+       > Fix a bug with LDAP STARTTLS
+       > Fix certificate detection on some broken servers
+       > Fix missing SCSV Fallback in XML output
 
 Version: 2.0.7
 Date   : 10/02/2021
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Don't show server signature algorithms by default
-		 > Use --show-sigs to display them
+       > Don't show server signature algorithms by default
+       > Use --show-sigs to display them
 
 Version: 2.0.6
 Date   : 31/10/2020
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Flag certificates in red if CN is the same as issuer
+       > Flag certificates in red if CN is the same as issuer
 
 Version: 2.0.5
 Date   : 24/10/2020
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Fix --targets not working properly
+       > Fix --targets not working properly
 
 Version: 2.0.4
 Date   : 13/10/2020
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Remove the broken HTTP request scanning option (--http)
+       > Remove the broken HTTP request scanning option (--http)
 
 Version: 2.0.3
 Date   : 11/10/2020
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Fix the extraneous padding of HTTP responses in XML
-		 > Update the HTTP request to HTTP/1.1
-		 > More robust checking the HTTP response is valid
-		 > Display "No response" when no HTTP response is returned
+       > Fix the extraneous padding of HTTP responses in XML
+       > Update the HTTP request to HTTP/1.1
+       > More robust checking the HTTP response is valid
+       > Display "No response" when no HTTP response is returned
 
 Version: 2.0.2
 Date   : 04/10/2020
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Add <error> element to XML output
+       > Add <error> element to XML output
 
 Version: 2.0.1
 Date   : 20/09/2020
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Fix SNI name when using --targets
+       > Fix SNI name when using --targets
 
 Version: 2.0.0
 Date   : 22/07/2020
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Documentation updates
+       > Documentation updates
 
 Version: 2.0.0-beta6
 Date   : 02/07/2020
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Report servers that accept any signature algorithm in the XML
+       > Report servers that accept any signature algorithm in the XML
 
 Version: 2.0.0-beta5
 Date   : 30/06/2020
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Remove the "Signature Algorithm:" text and spacing from the XML.
+       > Remove the "Signature Algorithm:" text and spacing from the XML.
 
 Version: 2.0.0-beta4
 Date   : 10/06/2020
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Add a new "<certificates>" element to the XML output.
+       > Add a new "<certificates>" element to the XML output.
 
 Version: 2.0.0-beta3
 Date   : 10/06/2020
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Fix a few compiler warnings.
-		 > Fix a regression where the "strength" attribute was missing.
+       > Fix a few compiler warnings.
+       > Fix a regression where the "strength" attribute was missing.
 
 Version: 2.0.0-beta2
 Date   : 10/05/2020
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
-		 > Fix a bug with servers that return incorrect cipher IDs.
-		 > Portability improvements.
-		 > Fix x86 windows build.
+       > Fix a bug with servers that return incorrect cipher IDs.
+       > Portability improvements.
+       > Fix x86 windows build.
 
 Version: 2.0.0-beta1
 Date   : 29/02/2020
 Author : rbsec <robin@rbsec.net>
 Changes: The following are a list of changes
          > Print curve name and key strength for ECC certs
-		 > Various documentation updates
+       > Various documentation updates
 
 Version: 2.0.0-alpha2
 Date   : 29/02/2020
@@ -257,7 +269,7 @@ Changes: The following are a list of changes
          > Support for additional cipher suites.
          > Support for TLSv1.3
          > Support for SSLv2 and SSLv3 protocol detection regardless of
-		 OpenSSL.
+       OpenSSL.
          > Checks for server key exchange groups.
          > Checks for server signature algorithms.
 
