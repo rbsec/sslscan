@@ -81,6 +81,7 @@ function run_tests {
     run_test_19 "0"
     #run_test_20 "0"  # Unique GnuTLS algorithms that sslscan does not currently detect.  Disabled until they are implemented.
     run_test_21 "0"
+    run_test_22 "0"
 }
 
 
@@ -207,6 +208,12 @@ function run_test_20 {
 function run_test_21 {
     run_test $1 '21' "/openssl_v3.5.0/openssl s_server -accept 443 -groups MLKEM768:MLKEM1024 -cert /etc/ssl/cert_2048.crt -key /etc/ssl/key_2048.pem" ""
 }
+
+# wolfSSL 5.9.2 
+function run_test_22 {
+    run_test $1 '22' "env -C /wolfssl_v5.9.2 LD_LIBRARY_PATH=/wolfssl_v5.9.2/src/.libs/ examples/server/server -p 443 -b -x -i -v 4 --pqc X25519MLKEM768" ""
+}
+
 
 
 # Run a test.  Set the first argument to '1' to enable test debugging.  Second argument is the test number to run.  Third argument is the executable and its args to be run inside the container.

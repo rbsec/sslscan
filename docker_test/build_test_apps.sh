@@ -44,6 +44,11 @@ function compile_openssl_all {
     compile_openssl '3.5.0'
 }
 
+# Compile all version of wolfSSL.
+function compile_wolfssl_all {
+    compile_wolfssl '5.9.2'
+    
+}
 
 # Compile a specific version of Mbed TLS (https://github.com/Mbed-TLS/mbedtls).
 function compile_mbedtls {
@@ -277,6 +282,48 @@ function compile_gnutls {
     echo -e "\n\n${YELLOWB}Compilation of GnuTLS v${gnutls_version} finished.${CLR}\n\n"
 }
 
+# Compile a specific version of wolfSSL (https://github.com/wolfSSL/wolfssl).
+function compile_wolfssl {
+    version=$1
+
+    git_tag=
+    output_dir=
+    if [[ $version == '5.9.2' ]]; then
+	git_tag="v5.9.2-stable"
+        output_dir="wolfssl_v5.9.2-stable_dir"
+    else
+	echo -e "${REDB}Error: wolfSSL v${version} is unknown!${CLR}"
+	exit 1
+    fi
+
+    echo -e "\n${YELLOWB}Downloading wolfSSL v${version}...${CLR}\n"
+    git clone --depth 1 -b ${git_tag} https://github.com/wolfSSL/wolfssl ${output_dir}
+
+    echo -e "\n${YELLOWB}Compiling wolfSSL v${version}...${CLR}\n"
+    
+    # Now compile it.
+    pushd ${output_dir}
+    ./autogen.sh
+    ./configure --enable-curve25519 --enable-experimental --enable-extra-pqc-hybrids
+    make -j ${NUM_PROCS}
+
+    if [[ ! -f examples/server/server ]]; then
+        echo -e "${REDB}Error: compilation failed!  server not found.${CLR}"
+        exit 1
+    fi
+
+    # Cleanup
+    rm -rf IDE tests .git autom4te.cache wolfcrypt
+
+    # Copy wolfssl program to the build directory.
+    # Just copying the binary doesn't work
+    popd
+
+    mv ${output_dir} "/build/wolfssl_server_v${version}"
+
+    echo -e "\n\n${YELLOWB}Compilation of wolfSSL v${version} finished.${CLR}\n\n"
+}
+
 
 echo -e "\n\nBuilding with ${GREENB}${NUM_PROCS}${CLR} threads.\n"
 
@@ -284,6 +331,7 @@ cd /build
 compile_openssl_all
 compile_gnutls_all
 compile_mbedtls_all
+compile_wolfssl_all
 
 # Strip all the programs of debugging symbols in order to cut down on storage space.
 strip /build/openssl_prog*
