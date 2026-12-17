@@ -143,7 +143,7 @@ distinguished name instead, so no CN is silently omitted. This applies to both
 terminal output and the existing XML `subject` and `issuer` elements.
 
 To test this output against local TLS servers without Docker, build sslscan and
-run `python3 docker_test/test_certificate_names.py`. The test needs Python 3 and
+run `python3 others_tests/test_certificate_names.py`. The test needs Python 3 and
 an `openssl` command on PATH; it only connects to loopback addresses.
 
 ## Cipher Strength in Bits
