@@ -1134,16 +1134,25 @@ int testFallback(struct sslCheckOptions *options,  const SSL_METHOD *sslMethod)
                         {
                             if (downgraded)
                             {
-                                if (SSL_get_error(ssl, connStatus == 1))
+                                int err = SSL_get_error(ssl, connStatus);
+                                unsigned long error = ERR_peek_error();
+
+                                if (err == SSL_ERROR_SSL &&
+                                    ERR_GET_REASON(error) ==
+                                        SSL_R_TLSV1_ALERT_INAPPROPRIATE_FALLBACK)
                                 {
-                                    ERR_get_error();
-                                    if (SSL_get_error(ssl, connStatus == 6))
-                                    {
-                                        printf("Server %ssupports%s TLS Fallback SCSV\n\n", COL_GREEN, RESET);
-                                        printf_xml("  <fallback supported=\"1\" />\n");
-                                        status = false;
-                                    }
+                                    printf("Server %ssupports%s TLS Fallback SCSV\n\n", COL_GREEN, RESET);
+                                    printf_xml("  <fallback supported=\"1\" />\n");
+                                    status = false;
                                 }
+                                else
+                                {
+                                    printf("%sConnection failed%s - unable to determine TLS Fallback SCSV support\n\n",
+                                           COL_YELLOW, RESET);
+                                    status = false;
+                                }
+
+                                ERR_clear_error();
                             }
                             else
                             {
