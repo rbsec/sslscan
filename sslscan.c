@@ -133,21 +133,21 @@
 #error "OpenSSL 3.5 or later is required!"
 #endif
 
+/* OpenSSL 4.0 constified many X509 getter return types; older versions return
+ * mutable pointers and their APIs expect non-const pointer arguments. */
+#if OPENSSL_VERSION_NUMBER >= 0x40000000L
+#define OPENSSL4_CONST const
+#else
+#define OPENSSL4_CONST
+#endif
 
 /** Does output xml to stdout? */
 static int xml_to_stdout = 0;
 
 const char *inet_ntop(int af, const void *src, char *dst, socklen_t size);
 
-const SSL_METHOD *TLSv1_3_client_method(void)
-{
-    return TLS_client_method();
-}
-
-const SSL_METHOD *TLSv1_3_method(void)
-{
-    return TLS_method();
-}
+/* Internal sentinel meaning "do not restrict the TLS protocol version". */
+#define SSLSCAN_TLS_ANY (-1)
 
 /* Callback set through SSL_set_security_callback() and SSL_CTX_set_security_callback().  Allows all weak algorithms. */
 static int security_callback_allow_all(const SSL *s, const SSL_CTX *ctx, int op, int bits, int nid, void *other, void *ex) {
@@ -155,8 +155,24 @@ static int security_callback_allow_all(const SSL *s, const SSL_CTX *ctx, int op,
 }
 
 /* Creates an SSL_CTX using SSL_CTX_new(), sets the security level to 0, and sets the permissive security callback on it.  Free with FREE_CTX(). */
-SSL_CTX *new_CTX(const SSL_METHOD *method) {
-  SSL_CTX *ret = SSL_CTX_new(method);
+SSL_CTX *new_CTX(int tlsVersion) {
+  SSL_CTX *ret = SSL_CTX_new(TLS_client_method());
+  if (ret == NULL)
+    return NULL;
+  if (tlsVersion != SSLSCAN_TLS_ANY) {
+    int version = 0;
+    switch (tlsVersion) {
+      case TLSv1_0: version = TLS1_VERSION; break;
+      case TLSv1_1: version = TLS1_1_VERSION; break;
+      case TLSv1_2: version = TLS1_2_VERSION; break;
+      case TLSv1_3: version = TLS1_3_VERSION; break;
+      default: break;
+    }
+    if (version != 0) {
+      SSL_CTX_set_min_proto_version(ret, version);
+      SSL_CTX_set_max_proto_version(ret, version);
+    }
+  }
   SSL_CTX_set_security_level(ret, 0);
   SSL_CTX_set_security_callback(ret, security_callback_allow_all);
   SSL_CTX_set_quiet_shutdown(ret, 1);
@@ -183,7 +199,7 @@ SSL *new_SSL(SSL_CTX *ctx) {
 }
 
 // Adds Ciphers to the Cipher List structure
-int populateCipherList(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
+int populateCipherList(struct sslCheckOptions *options, int tlsVersion)
 {
     int returnCode = true;
     struct sslCipher *sslCipherPointer;
@@ -192,7 +208,7 @@ int populateCipherList(struct sslCheckOptions *options, const SSL_METHOD *sslMet
     // STACK_OF is a sign that you should be using C++ :)
     STACK_OF(SSL_CIPHER) *cipherList;
     SSL *ssl = NULL;
-    options->ctx = new_CTX(sslMethod);
+    options->ctx = new_CTX(tlsVersion);
     if (options->ctx == NULL) {
         printf_error("Could not create CTX object.");
         return false;
@@ -224,7 +240,7 @@ int populateCipherList(struct sslCheckOptions *options, const SSL_METHOD *sslMet
         // Init
         memset(sslCipherPointer, 0, sizeof(struct sslCipher));
         // Add cipher information...
-        sslCipherPointer->sslMethod = sslMethod;
+        sslCipherPointer->tlsVersion = tlsVersion;
         sslCipherPointer->name = SSL_CIPHER_get_name(sk_SSL_CIPHER_value(cipherList, loop));
         sslCipherPointer->version = SSL_CIPHER_get_version(sk_SSL_CIPHER_value(cipherList, loop));
         SSL_CIPHER_description(sk_SSL_CIPHER_value(cipherList, loop), sslCipherPointer->description, sizeof(sslCipherPointer->description) - 1);
@@ -912,7 +928,7 @@ int freeRenegotiationOutput( struct renegotiationOutput *myRenOut )
 }
 
 // Check if the server supports compression
-int testCompression(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
+int testCompression(struct sslCheckOptions *options, int tlsVersion)
 {
     // Variables...
     int status = true;
@@ -926,7 +942,7 @@ int testCompression(struct sslCheckOptions *options, const SSL_METHOD *sslMethod
     if (socketDescriptor != 0)
     {
         // Setup Context Object...
-        options->ctx = new_CTX(sslMethod);
+        options->ctx = new_CTX(tlsVersion);
         if (options->ctx != NULL)
         {
             if (SSL_CTX_set_cipher_list(options->ctx, CIPHERSUITE_LIST_ALL) != 0)
@@ -1031,7 +1047,7 @@ int testCompression(struct sslCheckOptions *options, const SSL_METHOD *sslMethod
 }
 
 // Check for TLS_FALLBACK_SCSV
-int testFallback(struct sslCheckOptions *options,  const SSL_METHOD *sslMethod)
+int testFallback(struct sslCheckOptions *options,  int tlsVersion)
 {
     // Variables...
     int status = true;
@@ -1041,12 +1057,11 @@ int testFallback(struct sslCheckOptions *options,  const SSL_METHOD *sslMethod)
     int sslversion;
     SSL *ssl = NULL;
     BIO *cipherConnectionBio;
-    const SSL_METHOD *secondMethod;
+    int secondVersion = SSLSCAN_TLS_ANY;
 
     // Function gets called a second time with downgraded protocol
-    if (!sslMethod)
+    if (tlsVersion == SSLSCAN_TLS_ANY)
     {
-        sslMethod = SSLv23_method();
         downgraded = false;
     }
 
@@ -1055,7 +1070,7 @@ int testFallback(struct sslCheckOptions *options,  const SSL_METHOD *sslMethod)
     if (socketDescriptor != 0)
     {
         // Setup Context Object...
-        options->ctx = new_CTX(sslMethod);
+        options->ctx = new_CTX(tlsVersion);
         if (options->ctx != NULL)
         {
             if (downgraded)
@@ -1103,15 +1118,15 @@ int testFallback(struct sslCheckOptions *options,  const SSL_METHOD *sslMethod)
                                 sslversion = SSL_version(ssl);
                                 if (sslversion == TLS1_3_VERSION)
                                 {
-                                    secondMethod = TLSv1_2_client_method();
+                                    secondVersion = TLSv1_2;
                                 }
                                 else if (sslversion == TLS1_2_VERSION)
                                 {
-				  secondMethod = TLSv1_1_client_method();
+				  secondVersion = TLSv1_1;
                                 }
 				else if (sslversion == TLS1_VERSION)
 				{
-				  secondMethod = TLSv1_client_method();
+				  secondVersion = TLSv1_0;
 				}
 				else if (sslversion == TLS1_VERSION)
 				{
@@ -1194,14 +1209,14 @@ int testFallback(struct sslCheckOptions *options,  const SSL_METHOD *sslMethod)
     // Call function again with downgraded protocol
     if (status && !downgraded)
     {
-        testFallback(options, secondMethod);
+        testFallback(options, secondVersion);
     }
     return status;
 }
 
 
 // Check if the server supports renegotiation
-int testRenegotiation(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
+int testRenegotiation(struct sslCheckOptions *options, int tlsVersion)
 {
     // Variables...
     int cipherStatus;
@@ -1219,7 +1234,7 @@ int testRenegotiation(struct sslCheckOptions *options, const SSL_METHOD *sslMeth
     {
 
         // Setup Context Object...
-        options->ctx = new_CTX(sslMethod);
+        options->ctx = new_CTX(tlsVersion);
         if (options->ctx != NULL)
         {
             if (SSL_CTX_set_cipher_list(options->ctx, CIPHERSUITE_LIST_ALL) != 0)
@@ -1366,21 +1381,21 @@ int testRenegotiation(struct sslCheckOptions *options, const SSL_METHOD *sslMeth
 
 }
 
-const char* printableSslMethod(const SSL_METHOD *sslMethod)
+const char* printableSslMethod(int tlsVersion)
 {
-    if (sslMethod == TLSv1_client_method())
+    if (tlsVersion == TLSv1_0)
         return "TLSv1.0";
-    if (sslMethod == TLSv1_1_client_method())
+    if (tlsVersion == TLSv1_1)
         return "TLSv1.1";
-    if (sslMethod == TLSv1_2_client_method())
+    if (tlsVersion == TLSv1_2)
         return "TLSv1.2";
-    if (sslMethod == TLSv1_3_client_method())
+    if (tlsVersion == TLSv1_3)
         return "TLSv1.3";
     return "unknown SSL_METHOD";
 }
 
 // Test for Heartbleed
-int testHeartbleed(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
+int testHeartbleed(struct sslCheckOptions *options, int tlsVersion)
 {
     // Variables...
     int status = true;
@@ -1396,19 +1411,19 @@ int testHeartbleed(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
         // Credit to Jared Stafford (jspenguin@jspenguin.org)
         char hello[] = {0x16,0x03,0x01,0x00,0xdc,0x01,0x00,0x00,0xd8,0x03,0x00,0x53,0x43,0x5b,0x90,0x9d,0x9b,0x72,0x0b,0xbc,0x0c,0xbc,0x2b,0x92,0xa8,0x48,0x97,0xcf,0xbd,0x39,0x04,0xcc,0x16,0x0a,0x85,0x03,0x90,0x9f,0x77,0x04,0x33,0xd4,0xde,0x00,0x00,0x66,0xc0,0x14,0xc0,0x0a,0xc0,0x22,0xc0,0x21,0x00,0x39,0x00,0x38,0x00,0x88,0x00,0x87,0xc0,0x0f,0xc0,0x05,0x00,0x35,0x00,0x84,0xc0,0x12,0xc0,0x08,0xc0,0x1c,0xc0,0x1b,0x00,0x16,0x00,0x13,0xc0,0x0d,0xc0,0x03,0x00,0x0a,0xc0,0x13,0xc0,0x09,0xc0,0x1f,0xc0,0x1e,0x00,0x33,0x00,0x32,0x00,0x9a,0x00,0x99,0x00,0x45,0x00,0x44,0xc0,0x0e,0xc0,0x04,0x00,0x2f,0x00,0x96,0x00,0x41,0xc0,0x11,0xc0,0x07,0xc0,0x0c,0xc0,0x02,0x00,0x05,0x00,0x04,0x00,0x15,0x00,0x12,0x00,0x09,0x00,0x14,0x00,0x11,0x00,0x08,0x00,0x06,0x00,0x03,0x00,0xff,0x01,0x00,0x00,0x49,0x00,0x0b,0x00,0x04,0x03,0x00,0x01,0x02,0x00,0x0a,0x00,0x34,0x00,0x32,0x00,0x0e,0x00,0x0d,0x00,0x19,0x00,0x0b,0x00,0x0c,0x00,0x18,0x00,0x09,0x00,0x0a,0x00,0x16,0x00,0x17,0x00,0x08,0x00,0x06,0x00,0x07,0x00,0x14,0x00,0x15,0x00,0x04,0x00,0x05,0x00,0x12,0x00,0x13,0x00,0x01,0x00,0x02,0x00,0x03,0x00,0x0f,0x00,0x10,0x00,0x11,0x00,0x23,0x00,0x00,0x00,0x0f,0x00,0x01,0x01};
 
-        if (sslMethod == TLSv1_client_method())
+        if (tlsVersion == TLSv1_0)
         {
             hello[10] = 0x01;
         }
-        else if (sslMethod == TLSv1_1_client_method())
+        else if (tlsVersion == TLSv1_1)
         {
             hello[10] = 0x02;
         }
-        else if (sslMethod == TLSv1_2_client_method())
+        else if (tlsVersion == TLSv1_2)
         {
             hello[10] = 0x03;
         }
-        else if (sslMethod == TLSv1_3_client_method())
+        else if (tlsVersion == TLSv1_3)
         {
             hello[10] = 0x03;
         }
@@ -1419,19 +1434,19 @@ int testHeartbleed(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
 
         // Send the heartbeat
         char hb[8] = {0x18,0x03,0x00,0x00,0x03,0x01,0x40,0x00};
-        if (sslMethod == TLSv1_client_method())
+        if (tlsVersion == TLSv1_0)
         {
             hb[2] = 0x01;
         }
-        else if (sslMethod == TLSv1_1_client_method())
+        else if (tlsVersion == TLSv1_1)
         {
             hb[2] = 0x02;
         }
-        else if (sslMethod == TLSv1_2_client_method())
+        else if (tlsVersion == TLSv1_2)
         {
             hb[2] = 0x03;
         }
-        else if (sslMethod == TLSv1_3_client_method())
+        else if (tlsVersion == TLSv1_3)
         {
             hb[2] = 0x03;
         }
@@ -1481,13 +1496,13 @@ int testHeartbleed(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
             else if (typ == 24 && ln > 3)
             {
                 printf("%svulnerable%s to heartbleed\n", COL_RED, RESET);
-                printf_xml("  <heartbleed sslversion=\"%s\" vulnerable=\"1\" />\n", printableSslMethod(sslMethod));
+                printf_xml("  <heartbleed sslversion=\"%s\" vulnerable=\"1\" />\n", printableSslMethod(tlsVersion));
                 close(socketDescriptor);
                 return status;
             }
         }
         printf("%snot vulnerable%s to heartbleed\n", COL_GREEN, RESET);
-        printf_xml("  <heartbleed sslversion=\"%s\" vulnerable=\"0\" />\n", printableSslMethod(sslMethod));
+        printf_xml("  <heartbleed sslversion=\"%s\" vulnerable=\"0\" />\n", printableSslMethod(tlsVersion));
 
         // Disconnect from host
         close(socketDescriptor);
@@ -1592,11 +1607,11 @@ int ssl_print_tmp_key(struct sslCheckOptions *options, SSL *s)
 #endif
 }
 
-int setCipherSuite(struct sslCheckOptions *options, const SSL_METHOD *sslMethod, const char *str)
+int setCipherSuite(struct sslCheckOptions *options, int tlsVersion, const char *str)
 {
   if(strlen(str)>0)
   {
-    if(sslMethod==TLSv1_3_client_method())
+    if(tlsVersion==TLSv1_3)
     {
       return(SSL_CTX_set_ciphersuites(options->ctx,str));
     }
@@ -1800,7 +1815,7 @@ void outputCipher(struct sslCheckOptions *options, SSL *ssl, const char *cleanSs
 }
 
 // Test a cipher...
-int testCipher(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
+int testCipher(struct sslCheckOptions *options, int tlsVersion)
 {
     // Variables...
     int cipherStatus = 0;
@@ -1811,7 +1826,7 @@ int testCipher(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
     int cipherbits = -1;
     uint32_t cipherid = 0;
     const SSL_CIPHER *sslCipherPointer = NULL;
-    const char *cleanSslMethod = printableSslMethod(sslMethod);
+    const char *cleanSslMethod = printableSslMethod(tlsVersion);
     const char *ciphername = NULL;
     struct timeval tval_start = {0};
     unsigned int milliseconds_elapsed = 0;
@@ -1826,7 +1841,7 @@ int testCipher(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
     socketDescriptor = tcpConnect(options);
     if (socketDescriptor != 0)
     {
-        if (setCipherSuite(options, sslMethod, options->cipherstring))
+        if (setCipherSuite(options, tlsVersion, options->cipherstring))
         {
             // Create SSL object...
             ssl = new_SSL(options->ctx);
@@ -1884,7 +1899,7 @@ int testCipher(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
 
                 // Disconnect SSL over socket
                 const char *usedcipher = SSL_get_cipher_name(ssl);
-                if(sslMethod == TLSv1_3_client_method())
+                if(tlsVersion == TLSv1_3)
                   cipherRemove(options->cipherstring, usedcipher);  // Remove cipher from TLSv1.3 list
                 else {
                   // Using strcat rather than strncat to avoid a warning from GCC
@@ -1919,11 +1934,11 @@ int testCipher(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
     return status;
 }
 
-int checkCertificateProtocol(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
+int checkCertificateProtocol(struct sslCheckOptions *options, int tlsVersion)
 {
     int status = true;
     // Setup Context Object...
-    options->ctx = new_CTX(sslMethod);
+    options->ctx = new_CTX(tlsVersion);
     if (options->ctx != NULL)
     {
         // SSL implementation bugs/workaround
@@ -1937,7 +1952,7 @@ int checkCertificateProtocol(struct sslCheckOptions *options, const SSL_METHOD *
             status = loadCerts(options);
 
         // Check the certificate
-        status = checkCertificate(options, sslMethod);
+        status = checkCertificate(options, tlsVersion);
     }
 
     // Error Creating Context Object
@@ -1950,7 +1965,7 @@ int checkCertificateProtocol(struct sslCheckOptions *options, const SSL_METHOD *
 }
 
 // Report certificate weaknesses (key length and signing algorithm)
-int checkCertificate(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
+int checkCertificate(struct sslCheckOptions *options, int tlsVersion)
 {
     int status = true;
     int socketDescriptor = 0;
@@ -1962,7 +1977,7 @@ int checkCertificate(struct sslCheckOptions *options, const SSL_METHOD *sslMetho
     X509 *x509Cert = NULL;
     EVP_PKEY *publicKey = NULL;
     char certAlgorithm[80];
-    X509_EXTENSION *extension = NULL;
+    OPENSSL4_CONST X509_EXTENSION *extension = NULL;
     const X509_ALGOR *palg = NULL;
     const ASN1_OBJECT *paobj = NULL;
 
@@ -1971,7 +1986,7 @@ int checkCertificate(struct sslCheckOptions *options, const SSL_METHOD *sslMetho
     if (socketDescriptor != 0)
     {
         // Setup Context Object...
-        options->ctx = new_CTX(sslMethod);
+        options->ctx = new_CTX(tlsVersion);
         if (options->ctx != NULL)
         {
 
@@ -2163,9 +2178,9 @@ int checkCertificate(struct sslCheckOptions *options, const SSL_METHOD *sslMetho
                             if (!(X509_FLAG_COMPAT & X509_FLAG_NO_ISSUER))
                             {
                                 int cnindex;
-                                X509_NAME *subj;
-                                X509_NAME_ENTRY *e;
-                                ASN1_STRING *d;
+                                OPENSSL4_CONST X509_NAME *subj;
+                                OPENSSL4_CONST X509_NAME_ENTRY *e;
+                                OPENSSL4_CONST ASN1_STRING *d;
                                 const char *subject;
                                 const char *issuer;
                                 char *subject_name = NULL;
@@ -2402,7 +2417,7 @@ int ocspRequest(struct sslCheckOptions *options)
     BIO *cipherConnectionBio = NULL;
     BIO *stdoutBIO = NULL;
     BIO *fileBIO = NULL;
-    const SSL_METHOD *sslMethod = NULL;
+    int tlsVersion = SSLSCAN_TLS_ANY;
 
     // Connect to host
     socketDescriptor = tcpConnect(options);
@@ -2410,26 +2425,26 @@ int ocspRequest(struct sslCheckOptions *options)
     {
         // Setup Context Object...
         if( options->sslVersion == ssl_v2 || options->sslVersion == ssl_v3) {
-            printf_verbose("sslMethod = SSLv23_method()");
-            sslMethod = SSLv23_method();
+            printf_verbose("tlsVersion = SSLSCAN_TLS_ANY");
+            tlsVersion = SSLSCAN_TLS_ANY;
         }
         else if( options->sslVersion == tls_v11) {
-            printf_verbose("sslMethod = TLSv1_1_method()");
-            sslMethod = TLSv1_1_method();
+            printf_verbose("tlsVersion = TLSv1_1");
+            tlsVersion = TLSv1_1;
         }
         else if( options->sslVersion == tls_v12) {
-            printf_verbose("sslMethod = TLSv1_2_method()");
-            sslMethod = TLSv1_2_method();
+            printf_verbose("tlsVersion = TLSv1_2");
+            tlsVersion = TLSv1_2;
         }
         else if( options->sslVersion == tls_v13) {
-            printf_verbose("sslMethod = TLSv1_3_method()");
-            sslMethod = TLSv1_3_method();
+            printf_verbose("tlsVersion = TLSv1_3");
+            tlsVersion = TLSv1_3;
         }
         else {
-            printf_verbose("sslMethod = TLS_method()\n");
-            sslMethod = TLS_method();
+            printf_verbose("tlsVersion = SSLSCAN_TLS_ANY\n");
+            tlsVersion = SSLSCAN_TLS_ANY;
         }
-        options->ctx = new_CTX(sslMethod);
+        options->ctx = new_CTX(tlsVersion);
         if (options->ctx != NULL)
         {
 
@@ -2492,7 +2507,7 @@ int ocspRequest(struct sslCheckOptions *options)
                         else
                         {
                             printf("\n%sFailed to connect to get OCSP status.%s\n", COL_RED, RESET);
-                            printf("Most likely cause is server not supporting %s, try manually specifying version\n", printableSslMethod(sslMethod));
+                            printf("Most likely cause is server not supporting %s, try manually specifying version\n", printableSslMethod(tlsVersion));
                         }
                         // Free SSL object
                         FREE_SSL(ssl);
@@ -2674,16 +2689,25 @@ static int ocsp_resp_cb(SSL *s, void *unused) {
 
 int ocsp_certid_print(BIO *bp, OCSP_CERTID *a, int indent)
 {
+    ASN1_OCTET_STRING *issuerNameHash = NULL;
+    ASN1_OCTET_STRING *issuerKeyHash = NULL;
+    ASN1_INTEGER *serialNumber = NULL;
+    ASN1_OBJECT *hashAlgorithm = NULL;
+
+    if (!OCSP_id_get0_info(&issuerNameHash, &hashAlgorithm, &issuerKeyHash,
+                           &serialNumber, a))
+        return 0;
+
     BIO_printf(bp, "%*sCertificate ID:\n", indent, "");
     indent += 2;
     BIO_printf(bp, "%*sHash Algorithm: ", indent, "");
-    i2a_ASN1_OBJECT(bp, a->hashAlgorithm.algorithm);
+    i2a_ASN1_OBJECT(bp, hashAlgorithm);
     BIO_printf(bp, "\n%*sIssuer Name Hash: ", indent, "");
-    i2a_ASN1_STRING(bp, &a->issuerNameHash, 0);
+    i2a_ASN1_STRING(bp, issuerNameHash, 0);
     BIO_printf(bp, "\n%*sIssuer Key Hash: ", indent, "");
-    i2a_ASN1_STRING(bp, &a->issuerKeyHash, 0);
+    i2a_ASN1_STRING(bp, issuerKeyHash, 0);
     BIO_printf(bp, "\n%*sSerial Number: ", indent, "");
-    i2a_ASN1_INTEGER(bp, &a->serialNumber);
+    i2a_ASN1_INTEGER(bp, serialNumber);
     BIO_printf(bp, "\n");
     return 1;
 }
@@ -2701,9 +2725,9 @@ int showCertificate(struct sslCheckOptions *options)
     BIO *fileBIO = NULL;
     X509 *x509Cert = NULL;
     EVP_PKEY *publicKey = NULL;
-    const SSL_METHOD *sslMethod = NULL;
-    ASN1_OBJECT *asn1Object = NULL;
-    X509_EXTENSION *extension = NULL;
+    int tlsVersion = SSLSCAN_TLS_ANY;
+    OPENSSL4_CONST ASN1_OBJECT *asn1Object = NULL;
+    OPENSSL4_CONST X509_EXTENSION *extension = NULL;
     char buffer[1024];
     long tempLong = 0;
     int tempInt = 0;
@@ -2717,26 +2741,26 @@ int showCertificate(struct sslCheckOptions *options)
 
         // Setup Context Object...
         if( options->sslVersion == ssl_v2 || options->sslVersion == ssl_v3) {
-            printf_verbose("sslMethod = SSLv23_method()");
-            sslMethod = SSLv23_method();
+            printf_verbose("tlsVersion = SSLSCAN_TLS_ANY");
+            tlsVersion = SSLSCAN_TLS_ANY;
         }
         else if( options->sslVersion == tls_v11) {
-            printf_verbose("sslMethod = TLSv1_1_method()");
-            sslMethod = TLSv1_1_method();
+            printf_verbose("tlsVersion = TLSv1_1");
+            tlsVersion = TLSv1_1;
         }
         else if( options->sslVersion == tls_v12) {
-            printf_verbose("sslMethod = TLSv1_2_method()");
-            sslMethod = TLSv1_2_method();
+            printf_verbose("tlsVersion = TLSv1_2");
+            tlsVersion = TLSv1_2;
         }
         else if( options->sslVersion == tls_v13) {
-            printf_verbose("sslMethod = TLSv1_3_method()");
-            sslMethod = TLSv1_3_method();
+            printf_verbose("tlsVersion = TLSv1_3");
+            tlsVersion = TLSv1_3;
         }
         else {
-            printf_verbose("sslMethod = TLS_method()\n");
-            sslMethod = TLS_method();
+            printf_verbose("tlsVersion = SSLSCAN_TLS_ANY\n");
+            tlsVersion = SSLSCAN_TLS_ANY;
         }
-        options->ctx = new_CTX(sslMethod);
+        options->ctx = new_CTX(tlsVersion);
         if (options->ctx != NULL)
         {
             if (SSL_CTX_set_cipher_list(options->ctx, CIPHERSUITE_LIST_ALL) != 0)
@@ -2843,13 +2867,16 @@ int showCertificate(struct sslCheckOptions *options)
                                             xml_bp = BIO_new_fp(options->xmlOutput, BIO_NOCLOSE);
                                         long l;
                                         int i;
+                                        int bsLength;
                                         const char *neg;
+                                        const unsigned char *bsData;
                                         bs=X509_get_serialNumber(x509Cert);
+                                        bsLength = ASN1_STRING_length(bs);
 
                                         if (BIO_write(bp,"    Serial Number:",18) <= 0)
                                             return(1);
 
-                                        if (bs->length <= 4)
+                                        if (bsLength <= 4)
                                         {
                                             l=ASN1_INTEGER_get(bs);
                                             if (l < 0)
@@ -2867,7 +2894,8 @@ int showCertificate(struct sslCheckOptions *options)
                                         }
                                         else
                                         {
-                                            neg=(bs->type == V_ASN1_NEG_INTEGER)?" (Negative)":"";
+                                            neg=(ASN1_STRING_type(bs) == V_ASN1_NEG_INTEGER)?" (Negative)":"";
+                                            bsData = ASN1_STRING_get0_data(bs);
                                             if (BIO_printf(bp,"%1s%s","",neg) <= 0)
                                                 return(1);
 
@@ -2875,20 +2903,20 @@ int showCertificate(struct sslCheckOptions *options)
                                                 if (BIO_printf(xml_bp,"   <serial>") <= 0)
                                                     return(1);
 
-                                            for (i=0; i<bs->length; i++)
+                                            for (i=0; i<bsLength; i++)
                                             {
-                                                if (BIO_printf(bp,"%02x%c",bs->data[i],
-                                                               ((i+1 == bs->length)?'\n':':')) <= 0)
+                                                if (BIO_printf(bp,"%02x%c",bsData[i],
+                                                               ((i+1 == bsLength)?'\n':':')) <= 0)
                                                     return(1);
                                                 if (options->xmlOutput) {
-                                                    if (i+1 == bs->length)
+                                                    if (i+1 == bsLength)
                                                     {
-                                                        if (BIO_printf(xml_bp,"%02x",bs->data[i]) <= 0)
+                                                        if (BIO_printf(xml_bp,"%02x",bsData[i]) <= 0)
                                                             return(1);
                                                     }
                                                     else
                                                     {
-                                                        if (BIO_printf(xml_bp,"%02x%c",bs->data[i], ':') <= 0)
+                                                        if (BIO_printf(xml_bp,"%02x%c",bsData[i], ':') <= 0)
                                                             return(1);
                                                     }
                                                 }
@@ -3170,7 +3198,7 @@ int showTrustedCAs(struct sslCheckOptions *options)
     BIO *cipherConnectionBio = NULL;
     BIO *stdoutBIO = NULL;
     BIO *fileBIO = NULL;
-    const SSL_METHOD *sslMethod = NULL;
+    int tlsVersion = SSLSCAN_TLS_ANY;
     char buffer[1024];
     int tempInt = 0;
     STACK_OF(X509_NAME) *sk2;
@@ -3183,26 +3211,26 @@ int showTrustedCAs(struct sslCheckOptions *options)
 
         // Setup Context Object...
         if( options->sslVersion == ssl_v2 || options->sslVersion == ssl_v3) {
-            printf_verbose("sslMethod = SSLv23_method()");
-            sslMethod = SSLv23_method();
+            printf_verbose("tlsVersion = SSLSCAN_TLS_ANY");
+            tlsVersion = SSLSCAN_TLS_ANY;
         }
         else if( options->sslVersion == tls_v11) {
-            printf_verbose("sslMethod = TLSv1_1_method()");
-            sslMethod = TLSv1_1_method();
+            printf_verbose("tlsVersion = TLSv1_1");
+            tlsVersion = TLSv1_1;
         }
         else if( options->sslVersion == tls_v12) {
-            printf_verbose("sslMethod = TLSv1_2_method()");
-            sslMethod = TLSv1_2_method();
+            printf_verbose("tlsVersion = TLSv1_2");
+            tlsVersion = TLSv1_2;
         }
         else if( options->sslVersion == tls_v13) {
-            printf_verbose("sslMethod = TLSv1_3_method()");
-            sslMethod = TLSv1_3_method();
+            printf_verbose("tlsVersion = TLSv1_3");
+            tlsVersion = TLSv1_3;
         }
         else {
-            printf_verbose("sslMethod = TLS_method()\n");
-            sslMethod = TLS_method();
+            printf_verbose("tlsVersion = SSLSCAN_TLS_ANY\n");
+            tlsVersion = SSLSCAN_TLS_ANY;
         }
-        options->ctx = new_CTX(sslMethod);
+        options->ctx = new_CTX(tlsVersion);
         if (options->ctx != NULL)
         {
             if (SSL_CTX_set_cipher_list(options->ctx, CIPHERSUITE_LIST_ALL) != 0)
@@ -3389,12 +3417,12 @@ int testConnection(struct sslCheckOptions *options)
     return false;
 }
 
-int testProtocolCiphers(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
+int testProtocolCiphers(struct sslCheckOptions *options, int tlsVersion)
 {
     int status;
     status = true;
 
-    if (sslMethod == TLSv1_3_client_method())
+    if (tlsVersion == TLSv1_3)
       strncpy(options->cipherstring, TLSV13_CIPHERSUITES, sizeof(options->cipherstring));
     else
       strncpy(options->cipherstring, CIPHERSUITE_LIST_ALL, sizeof(options->cipherstring));
@@ -3403,7 +3431,7 @@ int testProtocolCiphers(struct sslCheckOptions *options, const SSL_METHOD *sslMe
     while (status == true)
     {
         // Setup Context Object...
-        options->ctx = new_CTX(sslMethod);
+        options->ctx = new_CTX(tlsVersion);
         if (options->ctx != NULL)
         {
             // SSL implementation bugs/workaround
@@ -3412,17 +3440,13 @@ int testProtocolCiphers(struct sslCheckOptions *options, const SSL_METHOD *sslMe
             else
                 SSL_CTX_set_options(options->ctx, 0);
 
-            // minimal protocol version 
-            if (sslMethod == TLSv1_3_client_method())
-                SSL_CTX_set_min_proto_version(options->ctx, TLS1_3_VERSION);
-
             // Load Certs if required...
             if ((options->clientCertsFile != 0) || (options->privateKeyFile != 0))
                 status = loadCerts(options);
 
             // Test the cipher
             if (status == true)
-                status = testCipher(options, sslMethod);
+                status = testCipher(options, tlsVersion);
 
             // Free CTX Object
             FREE_CTX(options->ctx);
@@ -3437,11 +3461,11 @@ int testProtocolCiphers(struct sslCheckOptions *options, const SSL_METHOD *sslMe
     }
 
     /* Test the missing ciphersuites. */
-    if (sslMethod != TLSv1_3_client_method()) {
+    if (tlsVersion != TLSv1_3) {
       int tls_version = TLSv1_0;
-      if (sslMethod == TLSv1_1_client_method())
+      if (tlsVersion == TLSv1_1)
 	tls_version = TLSv1_1;
-      else if (sslMethod == TLSv1_2_client_method())
+      else if (tlsVersion == TLSv1_2)
 	tls_version = TLSv1_2;
 
       testMissingCiphers(options, tls_version);
@@ -3541,22 +3565,22 @@ int testHost(struct sslCheckOptions *options)
         {
             case ssl_all:
             case tls_all:
-                populateCipherList(options, TLSv1_3_client_method());
-                populateCipherList(options, TLSv1_2_client_method());
-                populateCipherList(options, TLSv1_1_client_method());
-                populateCipherList(options, TLSv1_client_method());
+                populateCipherList(options, TLSv1_3);
+                populateCipherList(options, TLSv1_2);
+                populateCipherList(options, TLSv1_1);
+                populateCipherList(options, TLSv1_0);
                 break;
             case tls_v13:
-                populateCipherList(options, TLSv1_3_client_method());
+                populateCipherList(options, TLSv1_3);
                 break;
             case tls_v12:
-                populateCipherList(options, TLSv1_2_client_method());
+                populateCipherList(options, TLSv1_2);
                 break;
             case tls_v11:
-                populateCipherList(options, TLSv1_1_client_method());
+                populateCipherList(options, TLSv1_1);
                 break;
             case tls_v10:
-                populateCipherList(options, TLSv1_client_method());
+                populateCipherList(options, TLSv1_0);
                 break;
         }
         printf("\n  %sOpenSSL-Supported Client Cipher(s):%s\n", COL_BLUE, RESET);
@@ -3578,18 +3602,18 @@ int testHost(struct sslCheckOptions *options)
     if (status == true && options->fallback )
     {
         printf("  %sTLS Fallback SCSV:%s\n", COL_BLUE, RESET);
-        testFallback(options, NULL);
+        testFallback(options, SSLSCAN_TLS_ANY);
     }
     if (status == true && options->reneg )
     {
         printf("  %sTLS renegotiation:%s\n", COL_BLUE, RESET);
-        testRenegotiation(options, TLSv1_client_method());
+        testRenegotiation(options, TLSv1_0);
     }
 
     if (status == true && options->compression )
     {
         printf("  %sTLS Compression:%s\n", COL_BLUE, RESET);
-        testCompression(options, TLSv1_client_method());
+        testCompression(options, TLSv1_0);
     }
 
     if (status == true && options->heartbleed )
@@ -3598,22 +3622,22 @@ int testHost(struct sslCheckOptions *options)
         if ((options->sslVersion == ssl_all || options->sslVersion == tls_all || options->sslVersion == tls_v13) && options->tls13_supported)
         {
             printf("TLSv1.3 ");
-            status = testHeartbleed(options, TLSv1_3_client_method());
+            status = testHeartbleed(options, TLSv1_3);
         }
         if ((options->sslVersion == ssl_all || options->sslVersion == tls_all || options->sslVersion == tls_v12) && options->tls12_supported)
         {
             printf("TLSv1.2 ");
-            status = testHeartbleed(options, TLSv1_2_client_method());
+            status = testHeartbleed(options, TLSv1_2);
         }
         if ((options->sslVersion == ssl_all || options->sslVersion == tls_all || options->sslVersion == tls_v11) && options->tls11_supported)
         {
             printf("TLSv1.1 ");
-            status = testHeartbleed(options, TLSv1_1_client_method());
+            status = testHeartbleed(options, TLSv1_1);
         }
         if ((options->sslVersion == ssl_all || options->sslVersion == tls_all || options->sslVersion == tls_v10) && options->tls10_supported)
         {
             printf("TLSv1.0 ");
-            status = testHeartbleed(options, TLSv1_client_method());
+            status = testHeartbleed(options, TLSv1_0);
         }
         if( options->sslVersion == ssl_v2 || options->sslVersion == ssl_v3)
         {
@@ -3638,29 +3662,29 @@ int testHost(struct sslCheckOptions *options)
             case ssl_all:
             case tls_all:
                 if ((status != false) && options->tls13_supported)
-                    status = testProtocolCiphers(options, TLSv1_3_client_method());
+                    status = testProtocolCiphers(options, TLSv1_3);
                 if ((status != false) && options->tls12_supported)
-                    status = testProtocolCiphers(options, TLSv1_2_client_method());
+                    status = testProtocolCiphers(options, TLSv1_2);
                 if ((status != false) && options->tls11_supported)
-                    status = testProtocolCiphers(options, TLSv1_1_client_method());
+                    status = testProtocolCiphers(options, TLSv1_1);
                 if ((status != false) && options->tls10_supported)
-                    status = testProtocolCiphers(options, TLSv1_client_method());
+                    status = testProtocolCiphers(options, TLSv1_0);
                 break;
             case tls_v10:
                 if ((status != false) && options->tls10_supported)
-                    status = testProtocolCiphers(options, TLSv1_client_method());
+                    status = testProtocolCiphers(options, TLSv1_0);
                 break;
             case tls_v11:
                 if ((status != false) && options->tls11_supported)
-                    status = testProtocolCiphers(options, TLSv1_1_client_method());
+                    status = testProtocolCiphers(options, TLSv1_1);
                 break;
             case tls_v12:
                 if ((status != false) && options->tls12_supported)
-                    status = testProtocolCiphers(options, TLSv1_2_client_method());
+                    status = testProtocolCiphers(options, TLSv1_2);
                 break;
             case tls_v13:
                 if ((status != false) && options->tls13_supported)
-                    status = testProtocolCiphers(options, TLSv1_3_client_method());
+                    status = testProtocolCiphers(options, TLSv1_3);
                 break;
         }
     }
@@ -3688,13 +3712,13 @@ int testHost(struct sslCheckOptions *options)
         if (status == true && options->checkCertificate == true)
         {
             if (status != false)
-                status = checkCertificateProtocol(options, TLSv1_3_client_method());
+                status = checkCertificateProtocol(options, TLSv1_3);
             if (status != false)
-                status = checkCertificateProtocol(options, TLSv1_2_client_method());
+                status = checkCertificateProtocol(options, TLSv1_2);
             if (status != false)
-                status = checkCertificateProtocol(options, TLSv1_1_client_method());
+                status = checkCertificateProtocol(options, TLSv1_1);
             if (status != false)
-                status = checkCertificateProtocol(options, TLSv1_client_method());
+                status = checkCertificateProtocol(options, TLSv1_0);
             if (status != false)
                 printf("Certificate information cannot be retrieved.\n\n");
         }
@@ -4594,13 +4618,13 @@ void findMissingCiphers() {
   const SSL_CIPHER *cipher = NULL;
   unsigned int tls_version = 0;
   uint32_t id = 0;
-  const SSL_METHOD *sslMethods[] = { TLSv1_client_method(), TLSv1_1_client_method(), TLSv1_2_client_method() };
+  int tlsVersions[] = { TLSv1_0, TLSv1_1, TLSv1_2 };
   unsigned int tls_versions[] = { V1_0, V1_1, V1_2 };
 
   /* For each TLS version (not including v1.3)... */
-  for (int m = 0; m < (sizeof(sslMethods) / sizeof(const SSL_METHOD *)); m++) {
+  for (int m = 0; m < (int)(sizeof(tlsVersions) / sizeof(tlsVersions[0])); m++) {
     tls_version = tls_versions[m];
-    SSL_CTX *ctx = new_CTX(sslMethods[m]);
+    SSL_CTX *ctx = new_CTX(tlsVersions[m]);
     SSL_CTX_set_cipher_list(ctx, CIPHERSUITE_LIST_ALL);
     cipherList = SSL_CTX_get_ciphers(ctx);
 
@@ -5078,26 +5102,26 @@ unsigned int checkIfTLSVersionIsSupported_Backup(struct sslCheckOptions *options
 
   int ret = false;
   int version = -1;
-  const SSL_METHOD *sslMethod = NULL;
+  int tlsVersion = SSLSCAN_TLS_ANY;
 
   /* Determine the right client method, ciphersuite list, and TLS version we need to work with. */
   strncpy(options->cipherstring, CIPHERSUITE_LIST_ALL, sizeof(options->cipherstring) - 1);
   if (tls_version == TLSv1_0) {
-    sslMethod = TLSv1_client_method();
+    tlsVersion = TLSv1_0;
     version = TLS1_VERSION;
   } else if (tls_version == TLSv1_1) {
-    sslMethod = TLSv1_1_client_method();
+    tlsVersion = TLSv1_1;
     version = TLS1_1_VERSION;
   } else if (tls_version == TLSv1_2) {
-    sslMethod = TLSv1_2_client_method();
+    tlsVersion = TLSv1_2;
     version = TLS1_2_VERSION;
   } else if (tls_version == TLSv1_3) {
-    sslMethod = TLSv1_3_client_method();
+    tlsVersion = TLSv1_3;
     version = TLS1_3_VERSION;
     strncpy(options->cipherstring, TLSV13_CIPHERSUITES, sizeof(options->cipherstring) - 1);
   }
 
-  if (sslMethod == NULL)
+  if (tlsVersion == SSLSCAN_TLS_ANY)
     goto done;
 
   printf_verbose("Using fallback method for checking if %s is supported.\n", getPrintableTLSName(tls_version));
@@ -5110,7 +5134,7 @@ unsigned int checkIfTLSVersionIsSupported_Backup(struct sslCheckOptions *options
   }
 
   /* Create a new context. */
-  options->ctx = new_CTX(sslMethod);
+  options->ctx = new_CTX(tlsVersion);
   if (options->ctx == NULL) {
     printf_verbose("%s: failed to create context.\n", __func__);
     goto done;
@@ -5128,7 +5152,7 @@ unsigned int checkIfTLSVersionIsSupported_Backup(struct sslCheckOptions *options
   }
 
   /* Set the ciphersuite string in the context. */
-  if (!setCipherSuite(options, sslMethod, options->cipherstring)) {
+  if (!setCipherSuite(options, tlsVersion, options->cipherstring)) {
     printf_verbose("%s: failed to set the ciphersuite list: [%s]\n", __func__, options->cipherstring);
     goto done;
   }
