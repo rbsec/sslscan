@@ -138,7 +138,7 @@ struct sslCipher
     const char *version;
     int bits;
     char description[512];
-    const SSL_METHOD *sslMethod;
+    int tlsVersion;
     struct sslCipher *next;
 };
 
@@ -338,7 +338,7 @@ void readLine(FILE *, char *, int);
 int readOrLogAndClose(int, void *, size_t, const struct sslCheckOptions *);
 char *resolveCipherID(unsigned short cipher_id, int *cipher_bits);
 static int password_callback(char *, int, int, void *);
-const char *printableSslMethod(const SSL_METHOD *);
+const char *printableSslMethod(int);
 ssize_t sendString(int, const char[]);
 int ssl_print_tmp_key(struct sslCheckOptions *, SSL *s);
 void tlsExtensionAddDefaultKeyShare(bs *tls_extensions);
@@ -353,22 +353,22 @@ int outputRenegotiation(struct sslCheckOptions *, struct renegotiationOutput *);
 struct renegotiationOutput *newRenegotiationOutput(void);
 int freeRenegotiationOutput(struct renegotiationOutput *);
 
-int testCompression(struct sslCheckOptions *, const SSL_METHOD *);
-int testRenegotiation(struct sslCheckOptions *, const SSL_METHOD *);
+int testCompression(struct sslCheckOptions *, int);
+int testRenegotiation(struct sslCheckOptions *, int);
 #ifdef SSL_MODE_SEND_FALLBACK_SCSV
-int testfallback(struct sslCheckOptions *, const SSL_METHOD *);
+int testFallback(struct sslCheckOptions *, int);
 #endif
-int testHeartbleed(struct sslCheckOptions *, const SSL_METHOD *);
+int testHeartbleed(struct sslCheckOptions *, int);
 int testSupportedGroups(struct sslCheckOptions *options);
 int testSignatureAlgorithms(struct sslCheckOptions *options);
-int testCipher(struct sslCheckOptions *, const SSL_METHOD *);
+int testCipher(struct sslCheckOptions *, int);
 int testMissingCiphers(struct sslCheckOptions *options, unsigned int version);
-int testProtocolCiphers(struct sslCheckOptions *, const SSL_METHOD *);
+int testProtocolCiphers(struct sslCheckOptions *, int);
 int testConnection(struct sslCheckOptions *);
 int testHost(struct sslCheckOptions *);
 int loadCerts(struct sslCheckOptions *);
-int checkCertificateProtocols(struct sslCheckOptions *, const SSL_METHOD *);
-int checkCertificate(struct sslCheckOptions *, const SSL_METHOD *);
+int checkCertificateProtocol(struct sslCheckOptions *, int);
+int checkCertificate(struct sslCheckOptions *, int);
 int showCertificate(struct sslCheckOptions *);
 
 int runSSLv2Test(struct sslCheckOptions *options);
