@@ -2682,16 +2682,25 @@ static int ocsp_resp_cb(SSL *s, void *unused) {
 
 int ocsp_certid_print(BIO *bp, OCSP_CERTID *a, int indent)
 {
+    ASN1_OCTET_STRING *issuerNameHash = NULL;
+    ASN1_OCTET_STRING *issuerKeyHash = NULL;
+    ASN1_INTEGER *serialNumber = NULL;
+    ASN1_OBJECT *hashAlgorithm = NULL;
+
+    if (!OCSP_id_get0_info(&issuerNameHash, &hashAlgorithm, &issuerKeyHash,
+                           &serialNumber, a))
+        return 0;
+
     BIO_printf(bp, "%*sCertificate ID:\n", indent, "");
     indent += 2;
     BIO_printf(bp, "%*sHash Algorithm: ", indent, "");
-    i2a_ASN1_OBJECT(bp, a->hashAlgorithm.algorithm);
+    i2a_ASN1_OBJECT(bp, hashAlgorithm);
     BIO_printf(bp, "\n%*sIssuer Name Hash: ", indent, "");
-    i2a_ASN1_STRING(bp, &a->issuerNameHash, 0);
+    i2a_ASN1_STRING(bp, issuerNameHash, 0);
     BIO_printf(bp, "\n%*sIssuer Key Hash: ", indent, "");
-    i2a_ASN1_STRING(bp, &a->issuerKeyHash, 0);
+    i2a_ASN1_STRING(bp, issuerKeyHash, 0);
     BIO_printf(bp, "\n%*sSerial Number: ", indent, "");
-    i2a_ASN1_INTEGER(bp, &a->serialNumber);
+    i2a_ASN1_INTEGER(bp, serialNumber);
     BIO_printf(bp, "\n");
     return 1;
 }
