@@ -2851,13 +2851,16 @@ int showCertificate(struct sslCheckOptions *options)
                                             xml_bp = BIO_new_fp(options->xmlOutput, BIO_NOCLOSE);
                                         long l;
                                         int i;
+                                        int bsLength;
                                         const char *neg;
+                                        const unsigned char *bsData;
                                         bs=X509_get_serialNumber(x509Cert);
+                                        bsLength = ASN1_STRING_length(bs);
 
                                         if (BIO_write(bp,"    Serial Number:",18) <= 0)
                                             return(1);
 
-                                        if (bs->length <= 4)
+                                        if (bsLength <= 4)
                                         {
                                             l=ASN1_INTEGER_get(bs);
                                             if (l < 0)
@@ -2875,7 +2878,8 @@ int showCertificate(struct sslCheckOptions *options)
                                         }
                                         else
                                         {
-                                            neg=(bs->type == V_ASN1_NEG_INTEGER)?" (Negative)":"";
+                                            neg=(ASN1_STRING_type(bs) == V_ASN1_NEG_INTEGER)?" (Negative)":"";
+                                            bsData = ASN1_STRING_get0_data(bs);
                                             if (BIO_printf(bp,"%1s%s","",neg) <= 0)
                                                 return(1);
 
@@ -2883,20 +2887,20 @@ int showCertificate(struct sslCheckOptions *options)
                                                 if (BIO_printf(xml_bp,"   <serial>") <= 0)
                                                     return(1);
 
-                                            for (i=0; i<bs->length; i++)
+                                            for (i=0; i<bsLength; i++)
                                             {
-                                                if (BIO_printf(bp,"%02x%c",bs->data[i],
-                                                               ((i+1 == bs->length)?'\n':':')) <= 0)
+                                                if (BIO_printf(bp,"%02x%c",bsData[i],
+                                                               ((i+1 == bsLength)?'\n':':')) <= 0)
                                                     return(1);
                                                 if (options->xmlOutput) {
-                                                    if (i+1 == bs->length)
+                                                    if (i+1 == bsLength)
                                                     {
-                                                        if (BIO_printf(xml_bp,"%02x",bs->data[i]) <= 0)
+                                                        if (BIO_printf(xml_bp,"%02x",bsData[i]) <= 0)
                                                             return(1);
                                                     }
                                                     else
                                                     {
-                                                        if (BIO_printf(xml_bp,"%02x%c",bs->data[i], ':') <= 0)
+                                                        if (BIO_printf(xml_bp,"%02x%c",bsData[i], ':') <= 0)
                                                             return(1);
                                                     }
                                                 }
