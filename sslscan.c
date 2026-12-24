@@ -133,6 +133,13 @@
 #error "OpenSSL 3.5 or later is required!"
 #endif
 
+/* OpenSSL 4.0 constified many X509 getter return types; older versions return
+ * mutable pointers and their APIs expect non-const pointer arguments. */
+#if OPENSSL_VERSION_NUMBER >= 0x40000000L
+#define OPENSSL4_CONST const
+#else
+#define OPENSSL4_CONST
+#endif
 
 /** Does output xml to stdout? */
 static int xml_to_stdout = 0;
@@ -1970,7 +1977,7 @@ int checkCertificate(struct sslCheckOptions *options, int tlsVersion)
     X509 *x509Cert = NULL;
     EVP_PKEY *publicKey = NULL;
     char certAlgorithm[80];
-    X509_EXTENSION *extension = NULL;
+    OPENSSL4_CONST X509_EXTENSION *extension = NULL;
     const X509_ALGOR *palg = NULL;
     const ASN1_OBJECT *paobj = NULL;
 
@@ -2171,9 +2178,9 @@ int checkCertificate(struct sslCheckOptions *options, int tlsVersion)
                             if (!(X509_FLAG_COMPAT & X509_FLAG_NO_ISSUER))
                             {
                                 int cnindex;
-                                X509_NAME *subj;
-                                X509_NAME_ENTRY *e;
-                                ASN1_STRING *d;
+                                OPENSSL4_CONST X509_NAME *subj;
+                                OPENSSL4_CONST X509_NAME_ENTRY *e;
+                                OPENSSL4_CONST ASN1_STRING *d;
                                 const char *subject;
                                 const char *issuer;
                                 char *subject_name = NULL;
@@ -2719,8 +2726,8 @@ int showCertificate(struct sslCheckOptions *options)
     X509 *x509Cert = NULL;
     EVP_PKEY *publicKey = NULL;
     int tlsVersion = SSLSCAN_TLS_ANY;
-    ASN1_OBJECT *asn1Object = NULL;
-    X509_EXTENSION *extension = NULL;
+    OPENSSL4_CONST ASN1_OBJECT *asn1Object = NULL;
+    OPENSSL4_CONST X509_EXTENSION *extension = NULL;
     char buffer[1024];
     long tempLong = 0;
     int tempInt = 0;
