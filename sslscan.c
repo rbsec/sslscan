@@ -1134,15 +1134,20 @@ int testFallback(struct sslCheckOptions *options,  const SSL_METHOD *sslMethod)
                         {
                             if (downgraded)
                             {
-                                if (SSL_get_error(ssl, connStatus == 1))
+                                unsigned long err = ERR_peek_error();
+                                if (err != 0 && ERR_GET_REASON(err) == SSL_R_INAPPROPRIATE_FALLBACK)
                                 {
-                                    ERR_get_error();
-                                    if (SSL_get_error(ssl, connStatus == 6))
-                                    {
-                                        printf("Server %ssupports%s TLS Fallback SCSV\n\n", COL_GREEN, RESET);
-                                        printf_xml("  <fallback supported=\"1\" />\n");
-                                        status = false;
-                                    }
+                                    /* OpenSSL's client-side downgrade protection rejected a
+                                     * TLS 1.3-capable server's downgraded ServerHello.  The
+                                     * server itself did not reject the fallback SCSV. */
+                                    printf("Server %sdoes not%s support TLS Fallback SCSV\n\n", COL_RED, RESET);
+                                    printf_xml("  <fallback supported=\"0\" />\n");
+                                }
+                                else
+                                {
+                                    printf("Server %ssupports%s TLS Fallback SCSV\n\n", COL_GREEN, RESET);
+                                    printf_xml("  <fallback supported=\"1\" />\n");
+                                    status = false;
                                 }
                             }
                             else
