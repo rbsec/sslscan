@@ -82,6 +82,8 @@ function run_tests {
     #run_test_20 "0"  # Unique GnuTLS algorithms that sslscan does not currently detect.  Disabled until they are implemented.
     run_test_21 "0"
     run_test_22 "0"
+    run_test_24 "0"
+    run_test_25 "0"
 }
 
 
@@ -212,6 +214,16 @@ function run_test_21 {
 # wolfSSL 5.9.2 
 function run_test_22 {
     run_test $1 '22' "env -C /wolfssl_v5.9.2 LD_LIBRARY_PATH=/wolfssl_v5.9.2/src/.libs/ examples/server/server -p 443 -b -x -i -v 4 --pqc X25519MLKEM768" ""
+}
+
+# OpenSSL v3.5.0, TLSv1.2 with a required client certificate.  The handshake fails, but the CA list must still be shown.
+function run_test_24 {
+    run_test $1 '24' "/openssl_v3.5.0/openssl s_server -accept 443 -tls1_2 -Verify 1 -CAfile /etc/ssl/ca_cert.pem -cert /etc/ssl/cert_2048.crt -key /etc/ssl/key_2048.pem" "--show-client-cas --no-ciphersuites --no-fallback --no-renegotiation --no-compression --no-heartbleed --no-check-certificate --no-groups"
+}
+
+# Same as test 24, but the server's CA list is empty.
+function run_test_25 {
+    run_test $1 '25' "/openssl_v3.5.0/openssl s_server -accept 443 -tls1_2 -Verify 1 -cert /etc/ssl/cert_2048.crt -key /etc/ssl/key_2048.pem" "--show-client-cas --no-ciphersuites --no-fallback --no-renegotiation --no-compression --no-heartbleed --no-check-certificate --no-groups"
 }
 
 
