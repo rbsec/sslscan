@@ -82,6 +82,7 @@ function run_tests {
     #run_test_20 "0"  # Unique GnuTLS algorithms that sslscan does not currently detect.  Disabled until they are implemented.
     run_test_21 "0"
     run_test_22 "0"
+    run_test_23 "0"
 }
 
 
@@ -212,6 +213,11 @@ function run_test_21 {
 # wolfSSL 5.9.2 
 function run_test_22 {
     run_test $1 '22' "env -C /wolfssl_v5.9.2 LD_LIBRARY_PATH=/wolfssl_v5.9.2/src/.libs/ examples/server/server -p 443 -b -x -i -v 4 --pqc X25519MLKEM768" ""
+}
+
+# OpenSSL v3.5.0 with only an ML-DSA-65 certificate (taken from the wolfSSL source tree)
+function run_test_23 {
+    run_test $1 '23' "/openssl_v3.5.0/openssl s_server -accept 443 -cert /wolfssl_v5.9.2/certs/mldsa/mldsa65-cert.pem -key /wolfssl_v5.9.2/certs/mldsa/mldsa65-key.pem" "--show-sigs"
 }
 
 

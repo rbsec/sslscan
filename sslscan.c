@@ -5319,8 +5319,11 @@ bs *makeTLSExtensions(struct sslCheckOptions *options, unsigned int include_sign
     /* Extension: signature_algorithms */
     bs_append_bytes(tls_extensions, (unsigned char []) {
       0x00, 0x0d, // Extension: signature_algorithms (13)
-      0x00, 0x30, // Extension Length (48)
-      0x00, 0x2e, // Signature Hash Algorithms Length (46)
+      0x00, 0x36, // Extension Length (54)
+      0x00, 0x34, // Signature Hash Algorithms Length (52)
+      0x09, 0x04, // mldsa44
+      0x09, 0x05, // mldsa65
+      0x09, 0x06, // mldsa87
       0x08, 0x04, // rsa_pss_rsae_sha256
       0x08, 0x05, // rsa_pss_rsae_sha384
       0x08, 0x06, // rsa_pss_rsae_sha512
@@ -5344,7 +5347,7 @@ bs *makeTLSExtensions(struct sslCheckOptions *options, unsigned int include_sign
       0x02, 0x01, // rsa_pkcs1_sha1
       0x02, 0x02, // SHA1 DSA
       0x02, 0x03, // ecdsa_sha1
-    }, 52);
+    }, 58);
   }
 
   /* Set the extension length. */
@@ -6269,6 +6272,9 @@ int testSignatureAlgorithms(struct sslCheckOptions *options) {
     {0x0809, "rsa_pss_pss_sha256", COL_PLAIN},
     {0x080a, "rsa_pss_pss_sha384", COL_PLAIN},
     {0x080b, "rsa_pss_pss_sha512", COL_PLAIN},
+    {0x0904, "mldsa44", COL_PLAIN},
+    {0x0905, "mldsa65", COL_PLAIN},
+    {0x0906, "mldsa87", COL_PLAIN},
   };
 
   unsigned int printed_header = 0;
