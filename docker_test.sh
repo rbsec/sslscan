@@ -220,6 +220,7 @@ function run_test_22 {
 # OpenSSL v3.5.0 with only an ML-DSA-65 certificate (taken from the wolfSSL source tree)
 function run_test_23 {
     run_test $1 '23' "/openssl_v3.5.0/openssl s_server -accept 443 -cert /wolfssl_v5.9.2/certs/mldsa/mldsa65-cert.pem -key /wolfssl_v5.9.2/certs/mldsa/mldsa65-key.pem" "--show-sigs"
+}
 
 # OpenSSL v3.5.0, TLSv1.2 with a required client certificate.  The handshake fails, but the CA list must still be shown.
 function run_test_24 {
