@@ -33,7 +33,7 @@ TLSv1.3  [32m192[0m bits  [32mX25519MLKEM768[0m
 
   [1;34mSSL Certificate:[0m
 Signature Algorithm: [32msha256WithRSAEncryption[0m
-RSA Key Strength:    2048
+RSA Key Strength:    [33m2048[0m
 
 Subject:  www.wolfssl.com
 Altnames: DNS:example.com, IP Address:127.0.0.1

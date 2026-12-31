@@ -1522,8 +1522,9 @@ int ssl_print_tmp_key(struct sslCheckOptions *options, SSL *s)
         }
         return 1;
     }
-    switch (EVP_PKEY_id(key)) {
-    case EVP_PKEY_RSA:
+    if (EVP_PKEY_is_a(key, "RSA") ||
+        EVP_PKEY_is_a(key, "ESA-PSS"))
+    {
         if (EVP_PKEY_bits(key) <= 1024)
         {
             printf(" RSA %s%d%s bits", COL_RED, EVP_PKEY_bits(key), RESET);
@@ -1536,9 +1537,10 @@ int ssl_print_tmp_key(struct sslCheckOptions *options, SSL *s)
         {
             printf(" RSA %d bits", EVP_PKEY_bits(key));
         }
-        break;
-
-    case EVP_PKEY_DH:
+    } else  if (EVP_PKEY_is_a(key, "DSA") ||
+                EVP_PKEY_is_a(key, "DH") ||
+                EVP_PKEY_is_a(key, "DHX"))
+    {
         if (EVP_PKEY_bits(key) <= 1024)
         {
             printf(" DHE %s%d%s bits", COL_RED, EVP_PKEY_bits(key), RESET);
@@ -1552,38 +1554,35 @@ int ssl_print_tmp_key(struct sslCheckOptions *options, SSL *s)
             printf(" DHE %d bits", EVP_PKEY_bits(key));
         }
         printf_xml(" dhebits=\"%d\"", EVP_PKEY_bits(key));
-        break;
-    case EVP_PKEY_EC:
-        {
-            EC_KEY *ec = EVP_PKEY_get1_EC_KEY(key);
-            int nid;
-            const char *cname;
-            nid = EC_GROUP_get_curve_name(EC_KEY_get0_group(ec));
-            EC_KEY_free(ec);
-            cname = EC_curve_nid2nist(nid);
-            if (!cname)
-                cname = OBJ_nid2sn(nid);
+    } else if (EVP_PKEY_is_a(key, "EC") ||
+               EVP_PKEY_is_a(key, "SM2"))
+    {
+        EC_KEY *ec = EVP_PKEY_get1_EC_KEY(key);
+        int nid;
+        const char *cname;
+        nid = EC_GROUP_get_curve_name(EC_KEY_get0_group(ec));
+        EC_KEY_free(ec);
+        cname = EC_curve_nid2nist(nid);
+        if (!cname)
+            cname = OBJ_nid2sn(nid);
 
-            if (EVP_PKEY_bits(key) < 256 || strstr(cname, "P-256")) {
-                printf(" Curve %s%s%s DHE %d", COL_RED, cname, RESET, EVP_PKEY_bits(key));
-            } else if (EVP_PKEY_bits(key) == 256) {
-                printf(" Curve %s%s%s DHE %d", COL_YELLOW, cname, RESET, EVP_PKEY_bits(key));
-            } else {
-                printf(" Curve %s DHE %d", cname, EVP_PKEY_bits(key));
-            }
-            printf_xml(" curve=\"%s\" ecdhebits=\"%d\"", cname, EVP_PKEY_bits(key));
+        if (EVP_PKEY_bits(key) < 256 || strstr(cname, "P-256")) {
+            printf(" Curve %s%s%s DHE %d", COL_RED, cname, RESET, EVP_PKEY_bits(key));
+        } else if (EVP_PKEY_bits(key) == 256) {
+            printf(" Curve %s%s%s DHE %d", COL_YELLOW, cname, RESET, EVP_PKEY_bits(key));
+        } else {
+            printf(" Curve %s DHE %d", cname, EVP_PKEY_bits(key));
         }
-	break;
-    case EVP_PKEY_X25519:
-      printf(" Curve %s25519%s DHE %d", COL_YELLOW, RESET, EVP_PKEY_bits(key));
-      printf_xml(" curve=\"25519\" ecdhebits=\"%d\"", EVP_PKEY_bits(key));
-      break;
-    case EVP_PKEY_X448:
-      printf(" Curve 448 DHE %d", EVP_PKEY_bits(key));
-      printf_xml(" curve=\"448\" ecdhebits=\"%d\"", EVP_PKEY_bits(key));
-      break;
-    default:
-      printf(" %sUnknown ID (%d)%s", COL_YELLOW, EVP_PKEY_id(key), RESET);
+        printf_xml(" curve=\"%s\" ecdhebits=\"%d\"", cname, EVP_PKEY_bits(key));
+    } else if (EVP_PKEY_is_a(key, "X25519")) {
+        printf(" Curve %s25519%s DHE %d", COL_YELLOW, RESET, EVP_PKEY_bits(key));
+        printf_xml(" curve=\"25519\" ecdhebits=\"%d\"", EVP_PKEY_bits(key));
+
+    } else if (EVP_PKEY_is_a(key, "X448")) {
+        printf(" Curve 448 DHE %d", EVP_PKEY_bits(key));
+        printf_xml(" curve=\"448\" ecdhebits=\"%d\"", EVP_PKEY_bits(key));
+    } else {
+        printf(" %sUnknown ID (%d)%s", COL_YELLOW, EVP_PKEY_id(key), RESET);
     }
     EVP_PKEY_free(key);
     return 1;
@@ -1955,6 +1954,7 @@ int checkCertificate(struct sslCheckOptions *options, const SSL_METHOD *sslMetho
     int status = true;
     int socketDescriptor = 0;
     int keyBits;
+    int keyStrength;
     SSL *ssl = NULL;
     BIO *cipherConnectionBio = NULL;
     BIO *stdoutBIO = NULL;
@@ -2052,7 +2052,9 @@ int checkCertificate(struct sslCheckOptions *options, const SSL_METHOD *sslMetho
                                 {
                                     printf("%s%s%s\n", COL_RED, certAlgorithm, RESET);
                                 }
-                                else if (strstr(certAlgorithm, "sha512") || strstr(certAlgorithm, "sha256"))
+                                else if (strstr(certAlgorithm, "sha512") ||
+                                         strstr(certAlgorithm, "sha256") ||
+                                         strstr(certAlgorithm, "ML-DSA"))
                                 {
                                     printf("%s%s%s\n", COL_GREEN, certAlgorithm, RESET);
                                 }
@@ -2078,81 +2080,82 @@ int checkCertificate(struct sslCheckOptions *options, const SSL_METHOD *sslMetho
                                 }
                                 else
                                 {
-                                    keyBits=EVP_PKEY_bits(publicKey);
-                                    switch (EVP_PKEY_id(publicKey))
+                                    keyBits = EVP_PKEY_get_bits(publicKey);
+                                    keyStrength = EVP_PKEY_get_security_bits(publicKey);
+                                    char *color = "";
+                                    if (keyStrength <= 80) {
+                                        color = COL_RED;
+                                    } else if (keyStrength <= 112) {
+                                        color = COL_YELLOW;
+                                    } else if (keyStrength > 128) {
+                                        color = COL_GREEN;
+                                    }
+                                    
+                                    // RSA
+                                    if (EVP_PKEY_is_a(publicKey, "RSA") ||
+                                        EVP_PKEY_is_a(publicKey, "ESA-PSS"))
                                     {
-                                        case EVP_PKEY_RSA:
-                                            if (EVP_PKEY_get1_RSA(publicKey)!=NULL)
-                                            {
-                                                if (keyBits < 2048 )
-                                                {
-                                                    printf("RSA Key Strength:    %s%d%s\n", COL_RED, keyBits, RESET);
-                                                }
-                                                else if (keyBits >= 3072 )
-                                                {
-                                                    printf("RSA Key Strength:    %s%d%s\n", COL_GREEN, keyBits, RESET);
-                                                }
-                                                else
-                                                {
-                                                    printf("RSA Key Strength:    %d\n", keyBits);
-                                                }
+                                        if (EVP_PKEY_get1_RSA(publicKey)!=NULL)
+                                        {
+                                            printf("RSA Key Strength:    %s%d%s\n", color, keyBits, RESET);
+                                            printf_xml("   <pk error=\"false\" type=\"RSA\" bits=\"%d\" />\n", keyBits);
+                                        }
+                                        else
+                                        {
+                                            printf("    RSA Public Key: NULL\n");
+                                        }
+                                        printf("\n");
+                                    
+                                    // DSA
+                                    } else  if (EVP_PKEY_is_a(publicKey, "DSA") ||
+                                                EVP_PKEY_is_a(publicKey, "DH") ||
+                                                EVP_PKEY_is_a(publicKey, "DHX"))
+                                    {
+                                        if (EVP_PKEY_get1_DSA(publicKey)!=NULL)
+                                        {
+                                            printf("DSA Key Strength:    %s%d%s\n", color, keyBits, RESET);
+                                            printf_xml("   <pk error=\"false\" type=\"DSA\" />\n");
+                                        }
+                                        else
+                                        {
+                                            printf("    DSA Public Key: NULL\n");
+                                        }
+                                    
+                                    // ECC
+                                    } else if (EVP_PKEY_is_a(publicKey, "EC") ||
+                                               EVP_PKEY_is_a(publicKey, "SM2"))
+                                    {
+                                        EC_KEY *ec_key = EVP_PKEY_get1_EC_KEY(publicKey);
+                                        if (ec_key != NULL)
+                                        {
+                                            // We divide by two to get the symmetric key strength equivalent; this
+                                            // ensures consistency with the Server Key Exchange Group section.
+                                            const char *ec_group_name = OBJ_nid2sn(EC_GROUP_get_curve_name(EC_KEY_get0_group(ec_key)));
 
-                                                printf_xml("   <pk error=\"false\" type=\"RSA\" bits=\"%d\" />\n", keyBits);
+                                            if (strstr(ec_group_name, "prime256v1")) {
+                                                printf("ECC Curve Name:      %s%s%s\n", COL_RED,ec_group_name,RESET);
                                             }
-                                            else
-                                            {
-                                                printf("    RSA Public Key: NULL\n");
+                                            else {
+                                                printf("ECC Curve Name:      %s\n", ec_group_name);
                                             }
-                                            printf("\n");
-                                            break;
-                                        case EVP_PKEY_DSA:
-                                            if (EVP_PKEY_get1_DSA(publicKey)!=NULL)
-                                            {
-                                                // TODO - display key strength
-                                                printf_xml("   <pk error=\"false\" type=\"DSA\" />\n");
-                                                /* DSA_print(stdoutBIO, publicKey->pkey.dsa, 6); */
-                                            }
-                                            else
-                                            {
-                                                printf("    DSA Public Key: NULL\n");
-                                            }
-                                            break;
-                                        case EVP_PKEY_EC:
-                                            {
-                                                EC_KEY *ec_key = EVP_PKEY_get1_EC_KEY(publicKey);
-                                                if (ec_key != NULL)
-                                                {
-                                                    // We divide by two to get the symmetric key strength equivalent; this
-                                                    // ensures consistency with the Server Key Exchange Group section.
-                                                    int keyBits = EVP_PKEY_bits(publicKey) / 2;
-                                                    const char *ec_group_name = OBJ_nid2sn(EC_GROUP_get_curve_name(EC_KEY_get0_group(ec_key)));
-                                                    char *color = "";
 
+                                            printf("ECC Key Strength:    %s%d%s\n\n", color, keyStrength, RESET);
+                                            printf_xml("   <pk error=\"false\" type=\"EC\" curve_name=\"%s\" bits=\"%d\" />\n", ec_group_name, keyBits);
+                                            EC_KEY_free(ec_key); ec_key = NULL;
+                                        }
+                                        else
+                                            printf("    EC Public Key: NULL\n");
 
-                                                    if (keyBits < 112)
-                                                        color = COL_RED;
-                                                    else if (keyBits < 128)
-                                                        color = COL_YELLOW;
+                                    // ML-DSA
+                                    } else if (EVP_PKEY_is_a(publicKey, "ML-DSA-44") ||
+                                               EVP_PKEY_is_a(publicKey, "ML-DSA-65") ||
+                                               EVP_PKEY_is_a(publicKey, "ML-DSA-87") )
+                                    {
+                                        printf("ML-DSA Key Strength: %s%d%s\n\n", color, keyStrength, RESET);
 
-                                                    if (strstr(ec_group_name, "prime256v1")) {
-                                                        printf("ECC Curve Name:      %s%s%s\n", COL_RED,ec_group_name,RESET);
-                                                    }
-                                                    else {
-                                                        printf("ECC Curve Name:      %s\n", ec_group_name);
-                                                    }
-
-                                                    printf("ECC Key Strength:    %s%d%s\n\n", color, keyBits, RESET);
-                                                    printf_xml("   <pk error=\"false\" type=\"EC\" curve_name=\"%s\" bits=\"%d\" />\n", ec_group_name, keyBits);
-                                                    EC_KEY_free(ec_key); ec_key = NULL;
-                                                }
-                                                else
-                                                    printf("    EC Public Key: NULL\n");
-                                            }
-                                            break;
-                                        default:
-                                            printf("    Public Key: Unknown\n");
-                                            printf_xml("   <pk error=\"true\" type=\"unknown\" />\n");
-                                            break;
+                                    } else {
+                                        printf("    Public Key: Unknown\n");
+                                        printf_xml("   <pk error=\"true\" type=\"unknown\" />\n");
                                     }
 
                                     EVP_PKEY_free(publicKey);
@@ -2981,9 +2984,9 @@ int showCertificate(struct sslCheckOptions *options)
                                         }
                                         else
                                         {
-                                            switch (EVP_PKEY_id(publicKey))
+                                            if (EVP_PKEY_is_a(publicKey, "RSA") ||
+                                                EVP_PKEY_is_a(publicKey, "ESA-PSS"))
                                             {
-                                            case EVP_PKEY_RSA:
                                                 if (EVP_PKEY_get1_RSA(publicKey)!=NULL)
                                                 {
                                                     printf("    RSA Public Key: (%d bit)\n", EVP_PKEY_bits(publicKey));
@@ -2999,8 +3002,10 @@ int showCertificate(struct sslCheckOptions *options)
                                                 {
                                                     printf("    RSA Public Key: NULL\n");
                                                 }
-                                                break;
-                                            case EVP_PKEY_DSA:
+                                            } else if (EVP_PKEY_is_a(publicKey, "DSA") ||
+                                                        EVP_PKEY_is_a(publicKey, "DH") ||
+                                                        EVP_PKEY_is_a(publicKey, "DHX"))
+                                            {
                                                 if (EVP_PKEY_get1_DSA(publicKey)!=NULL)
                                                 {
                                                     printf("    DSA Public Key:\n");
@@ -3016,8 +3021,9 @@ int showCertificate(struct sslCheckOptions *options)
                                                 {
                                                     printf("    DSA Public Key: NULL\n");
                                                 }
-                                                break;
-                                            case EVP_PKEY_EC:
+                                            } else if (EVP_PKEY_is_a(publicKey, "EC") ||
+                                                       EVP_PKEY_is_a(publicKey, "SM2"))
+                                            {
                                                 if (EVP_PKEY_get1_EC_KEY(publicKey)!=NULL)
                                                 {
                                                     printf("    EC Public Key:\n");
@@ -3033,8 +3039,26 @@ int showCertificate(struct sslCheckOptions *options)
                                                 {
                                                     printf("    EC Public Key: NULL\n");
                                                 }
-                                                break;
-                                            default:
+                                            } else if (EVP_PKEY_is_a(publicKey, "ML-DSA-44") ||
+                                                       EVP_PKEY_is_a(publicKey, "ML-DSA-65") ||
+                                                       EVP_PKEY_is_a(publicKey, "ML-DSA-87") )
+                                            {
+                                                if (EVP_PKEY_get0_type_name(publicKey)!=NULL)
+                                                {
+                                                    printf("    EC Public Key:\n");
+                                                    printf_xml("   <pk error=\"false\" type=\"EC\">\n");
+                                                    EVP_PKEY_print_public(stdoutBIO, publicKey, 6, NULL);
+                                                    if (options->xmlOutput)
+                                                    {
+                                                        EVP_PKEY_print_public(fileBIO, publicKey, 4, NULL);
+                                                        printf_xml("   </pk>\n");
+                                                    }
+                                                }
+                                                else
+                                                {
+                                                    printf("    ML-DSA Public Key: NULL\n");
+                                                }
+                                            } else {
                                                 printf("    Public Key: Unknown\n");
                                                 printf_xml("   <pk error=\"true\" type=\"unknown\" />\n");
                                                 break;
@@ -5324,8 +5348,11 @@ bs *makeTLSExtensions(struct sslCheckOptions *options, unsigned int include_sign
     /* Extension: signature_algorithms */
     bs_append_bytes(tls_extensions, (unsigned char []) {
       0x00, 0x0d, // Extension: signature_algorithms (13)
-      0x00, 0x30, // Extension Length (48)
-      0x00, 0x2e, // Signature Hash Algorithms Length (46)
+      0x00, 0x36, // Extension Length (54)
+      0x00, 0x34, // Signature Hash Algorithms Length (52)
+      0x09, 0x04, // mldsa44
+      0x09, 0x05, // mldsa65
+      0x09, 0x06, // mldsa87
       0x08, 0x04, // rsa_pss_rsae_sha256
       0x08, 0x05, // rsa_pss_rsae_sha384
       0x08, 0x06, // rsa_pss_rsae_sha512
@@ -5349,7 +5376,7 @@ bs *makeTLSExtensions(struct sslCheckOptions *options, unsigned int include_sign
       0x02, 0x01, // rsa_pkcs1_sha1
       0x02, 0x02, // SHA1 DSA
       0x02, 0x03, // ecdsa_sha1
-    }, 52);
+    }, 58);
   }
 
   /* Set the extension length. */
@@ -6274,6 +6301,9 @@ int testSignatureAlgorithms(struct sslCheckOptions *options) {
     {0x0809, "rsa_pss_pss_sha256", COL_PLAIN},
     {0x080a, "rsa_pss_pss_sha384", COL_PLAIN},
     {0x080b, "rsa_pss_pss_sha512", COL_PLAIN},
+    {0x0904, "mldsa44", COL_PLAIN},
+    {0x0905, "mldsa65", COL_GREEN},
+    {0x0906, "mldsa87", COL_GREEN},
   };
 
   unsigned int printed_header = 0;
