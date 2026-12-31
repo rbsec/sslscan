@@ -1514,7 +1514,9 @@ int ssl_print_tmp_key(struct sslCheckOptions *options, SSL *s)
         if (SSL_version(s) == TLS1_3_VERSION)
         {
             groupname = SSL_group_to_name(s, SSL_get_negotiated_group(s));
-            if (strstr(groupname, "25519")) {
+            if (strstr(groupname, "25519MLKEM")) {
+                printf(" Group %s%s%s", COL_GREEN, groupname, RESET);
+            } else if (strstr(groupname, "25519")) {
                 printf(" Group %s%s%s", COL_RED, groupname, RESET);
             } else {
                 printf(" Group %s", groupname);
