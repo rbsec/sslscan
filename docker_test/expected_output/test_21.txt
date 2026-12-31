@@ -48,7 +48,7 @@ TLSv1.3  [32m256[0m bits  MLKEM1024[0m
 
   [1;34mSSL Certificate:[0m
 Signature Algorithm: [32msha256WithRSAEncryption[0m
-RSA Key Strength:    2048
+RSA Key Strength:    [33m2048[0m
 
 Subject:  whythefuckwasibreached.com
 Issuer:   /C=XX/ST=Nowhere in particular/L=Nowhere[0m
