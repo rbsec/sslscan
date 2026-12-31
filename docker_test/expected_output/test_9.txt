@@ -24,15 +24,15 @@ Compression [32mdisabled[0m
 TLSv1.3 [32mnot vulnerable[0m to heartbleed
 
   [1;34mSupported Server Cipher(s):[0m
-[32mPreferred[0m [32mTLSv1.3[0m  [32m128[0m bits  [32mTLS_AES_128_GCM_SHA256       [0m Group [32mX25519MLKEM768[0m
-Accepted  [32mTLSv1.3[0m  [32m256[0m bits  [32mTLS_AES_256_GCM_SHA384       [0m Group [32mX25519MLKEM768[0m
-Accepted  [32mTLSv1.3[0m  [32m256[0m bits  [32mTLS_CHACHA20_POLY1305_SHA256 [0m Group [32mX25519MLKEM768[0m
+[32mPreferred[0m [32mTLSv1.3[0m  [32m128[0m bits  [32mTLS_AES_128_GCM_SHA256       [0m Group [31mX25519MLKEM768[0m
+Accepted  [32mTLSv1.3[0m  [32m256[0m bits  [32mTLS_AES_256_GCM_SHA384       [0m Group [31mX25519MLKEM768[0m
+Accepted  [32mTLSv1.3[0m  [32m256[0m bits  [32mTLS_CHACHA20_POLY1305_SHA256 [0m Group [31mX25519MLKEM768[0m
 
   [1;34mServer Key Exchange Group(s):[0m
 TLSv1.3  [32m128[0m bits  [31msecp256r1 (NIST P-256)[0m
 TLSv1.3  [32m192[0m bits  secp384r1 (NIST P-384)[0m
 TLSv1.3  [32m260[0m bits  secp521r1 (NIST P-521)[0m
-TLSv1.3  [32m128[0m bits  [33mx25519[0m
+TLSv1.3  [32m128[0m bits  [31mx25519[0m
 TLSv1.3  [32m224[0m bits  x448[0m
 TLSv1.3  [32m128[0m bits  [33mbrainpoolP256r1tls13[0m
 TLSv1.3  [32m192[0m bits  brainpoolP384r1tls13[0m
@@ -45,9 +45,9 @@ TLSv1.3  [32m192[0m bits  ffdhe8192[0m
 TLSv1.3  [32m128[0m bits  [33mMLKEM512[0m
 TLSv1.3  [32m192[0m bits  MLKEM768[0m
 TLSv1.3  [32m256[0m bits  MLKEM1024[0m
-TLSv1.3  [32m192[0m bits  [31mSecP256r1MLKEM768[0m
+TLSv1.3  [32m192[0m bits  [32mSecP256r1MLKEM768[0m
 TLSv1.3  [32m192[0m bits  [32mX25519MLKEM768[0m
-TLSv1.3  [32m256[0m bits  SecP384r1MLKEM1024[0m
+TLSv1.3  [32m256[0m bits  [32mSecP384r1MLKEM1024[0m
 
   [1;34mSSL Certificate:[0m
 Signature Algorithm: [32msha256WithRSAEncryption[0m
