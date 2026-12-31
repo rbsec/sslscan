@@ -1,0 +1,16 @@
+[0m
+[32mConnected to 127.0.0.1[0m
+
+Testing SSL server [32m127.0.0.1[0m on port [32m4443[0m using SNI name [32m127.0.0.1[0m
+
+  [1;34mSSL/TLS Protocols:[0m
+SSLv2     [32mdisabled[0m
+SSLv3     [32mdisabled[0m
+TLSv1.0   [32mdisabled[0m
+TLSv1.1   [32mdisabled[0m
+TLSv1.2   enabled
+TLSv1.3   [33mdisabled[0m
+
+
+  [1;34mAcceptable client certificate CA names:[0m
+[33mNone defined (any)[0m

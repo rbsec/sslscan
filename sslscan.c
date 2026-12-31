@@ -3262,7 +3262,12 @@ int showTrustedCAs(struct sslCheckOptions *options)
 
                         // Connect SSL over socket
                         cipherStatus = SSL_connect(ssl);
-                        if (cipherStatus >= 0)
+
+                        // Up to TLSv1.2, a server that requires a client certificate ends the handshake when
+                        // it doesn't get one, but it has already sent its CA list by then.  The list is NULL
+                        // if the server never asked for a certificate.
+                        sk2=SSL_get_client_CA_list(ssl);
+                        if ((cipherStatus >= 0) || (sk2 != NULL))
                         {
                             // Setup BIO's
                             if (!xml_to_stdout) {
@@ -3276,7 +3281,6 @@ int showTrustedCAs(struct sslCheckOptions *options)
                             }
 
                             printf("\n  %sAcceptable client certificate CA names:%s\n", COL_BLUE, RESET);
-                            sk2=SSL_get_client_CA_list(ssl);
                             if ((sk2 != NULL) && (sk_X509_NAME_num(sk2) > 0))
                             {
                                 for (tempInt=0; tempInt<sk_X509_NAME_num(sk2); tempInt++)
@@ -3305,7 +3309,8 @@ int showTrustedCAs(struct sslCheckOptions *options)
                                 BIO_free(fileBIO);
 
                             // Disconnect SSL over socket
-                            SSL_shutdown(ssl);
+                            if (cipherStatus >= 0)
+                                SSL_shutdown(ssl);
                         }
 
                         // Free SSL object
