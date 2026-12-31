@@ -4895,8 +4895,10 @@ int bs_append_secp_mlkem_hybrid(const char *curve, unsigned int mlkem_variant, b
 }
 
 
-/* Internal function.  Use  bs_append_x25519_pubkey() and bs_append_x448_pubkey() instead. */
-void __bs_append_xstar_pubkey(bs *b, unsigned int gen_x25519) {
+/* Internal function.  Use  bs_append_x25519_pubkey() and bs_append_x448_pubkey() instead.
+ * Returns 1 on success, or 0 if key generation or export fails. */
+int __bs_append_xstar_pubkey(bs *b, unsigned int gen_x25519) {
+  const char *key_name = gen_x25519 ? "X25519" : "X448";
   unsigned char public_key[64] = {0};  /* X25519 requires 32 bytes minimum, and X448 requires 56 bytes minimum. */
   size_t public_key_len = sizeof(public_key);
   EVP_PKEY *pkey = NULL;
@@ -4909,26 +4911,44 @@ void __bs_append_xstar_pubkey(bs *b, unsigned int gen_x25519) {
   else
     pctx = EVP_PKEY_CTX_new_id(EVP_PKEY_X448, NULL);
 
+  if (pctx == NULL) {
+    fprintf(stderr, "Failed to create %s key generation context.\n", key_name);
+    return 0;
+  }
+
   /* Create the private and public keys, and append the raw public key to the byte string. */
-  EVP_PKEY_keygen_init(pctx);
-  EVP_PKEY_keygen(pctx, &pkey);
-  EVP_PKEY_get_raw_public_key(pkey, public_key, &public_key_len);
+  if ((EVP_PKEY_keygen_init(pctx) <= 0) || (EVP_PKEY_keygen(pctx, &pkey) <= 0) || (pkey == NULL)) {
+    fprintf(stderr, "Failed to generate %s key.\n", key_name);
+    EVP_PKEY_free(pkey);  pkey = NULL;
+    EVP_PKEY_CTX_free(pctx);  pctx = NULL;
+    return 0;
+  }
+
+  if (EVP_PKEY_get_raw_public_key(pkey, public_key, &public_key_len) <= 0) {
+    fprintf(stderr, "Failed to extract %s public key.\n", key_name);
+    EVP_PKEY_free(pkey);  pkey = NULL;
+    EVP_PKEY_CTX_free(pctx);  pctx = NULL;
+    return 0;
+  }
+
   bs_append_bytes(b, public_key, public_key_len);
 
   EVP_PKEY_free(pkey);  pkey = NULL;
   EVP_PKEY_CTX_free(pctx);  pctx = NULL;
+
+  return 1;
 }
 
 
-/* Generates a random x25519 public key and appends it to the byte string. */
-void bs_append_x25519_pubkey(bs *b) {
-  __bs_append_xstar_pubkey(b, 1);
+/* Generates a random x25519 public key and appends it to the byte string.  Returns 1 on success, 0 on failure. */
+int bs_append_x25519_pubkey(bs *b) {
+  return __bs_append_xstar_pubkey(b, 1);
 }
 
 
-/* Generates a random x448 public key and appends it to the byte string. */
-void bs_append_x448_pubkey(bs *b) {
-  __bs_append_xstar_pubkey(b, 0);
+/* Generates a random x448 public key and appends it to the byte string.  Returns 1 on success, 0 on failure. */
+int bs_append_x448_pubkey(bs *b) {
+  return __bs_append_xstar_pubkey(b, 0);
 }
 
 
@@ -5009,7 +5029,8 @@ unsigned int checkIfTLSVersionIsSupported(struct sslCheckOptions *options, unsig
 
   if (tls_version == TLSv1_3) {
     /* Add key share for X25519 & X25519MLKEM768. */
-    tlsExtensionAddDefaultKeyShare(tls_extensions);
+    if (!tlsExtensionAddDefaultKeyShare(tls_extensions))
+      goto done;
 
     /* Explicitly mark that this is a TLSv1.3 Client Hello. */
     tlsExtensionAddTLSv1_3(tls_extensions);
@@ -5363,8 +5384,8 @@ void tlsExtensionAddTLSv1_3(bs *tls_extensions) {
   tlsExtensionUpdateLength(tls_extensions);
 }
 
-/* Adds default key_share extension. */
-void tlsExtensionAddDefaultKeyShare(bs *tls_extensions) {
+/* Adds default key_share extension.  Returns 1 on success, 0 if key generation fails. */
+int tlsExtensionAddDefaultKeyShare(bs *tls_extensions) {
 
   bs_append_bytes(tls_extensions, (unsigned char []) {
     0x00, 0x33, // key_share (51)
@@ -5375,7 +5396,8 @@ void tlsExtensionAddDefaultKeyShare(bs *tls_extensions) {
   }, 10);
 
   /* Append a random X25519 public key. */
-  bs_append_x25519_pubkey(tls_extensions);
+  if (!bs_append_x25519_pubkey(tls_extensions))
+    return 0;
 
   bs_append_bytes(tls_extensions, (unsigned char []) {
     0x11, 0xec, // Group ID (X25519MLKEM768)
@@ -5383,11 +5405,14 @@ void tlsExtensionAddDefaultKeyShare(bs *tls_extensions) {
   }, 4);
 
   /* Append the MLKEM768 encapsulation key with an X25519 key concatenated. */
-  bs_append_mlkem(768, tls_extensions);
-  bs_append_x25519_pubkey(tls_extensions);
+  if (!bs_append_mlkem(768, tls_extensions))
+    return 0;
+  if (!bs_append_x25519_pubkey(tls_extensions))
+    return 0;
 
   /* Update the length of the extensions. */
   tlsExtensionUpdateLength(tls_extensions);
+  return 1;
 }
 
 /* Adds the supported_groups extension, depending on the version of TLS we're speaking. */
@@ -5907,38 +5932,55 @@ int testSupportedGroups(struct sslCheckOptions *options) {
       bs_new_size(&key_exchange, key_exchange_len);
 
       /* Generate the right type of key exchange data. */
-      if (nid_type == NID_TYPE_X25519)
-	bs_append_x25519_pubkey(key_exchange);
-      else if (nid_type == NID_TYPE_X448)
-        bs_append_x448_pubkey(key_exchange);
-      else if (nid_type == NID_TYPE_MLKEM512) {
+      if (nid_type == NID_TYPE_X25519) {
+        if (!bs_append_x25519_pubkey(key_exchange)) {
+          bs_free(&key_exchange);
+          continue;
+        }
+      } else if (nid_type == NID_TYPE_X448) {
+        if (!bs_append_x448_pubkey(key_exchange)) {
+          bs_free(&key_exchange);
+          continue;
+        }
+      } else if (nid_type == NID_TYPE_MLKEM512) {
         /* Only defined for TLS v1.3. */
         if (tls_version != TLSv1_3)
           continue;
 
-        bs_append_mlkem(512, key_exchange);
+        if (!bs_append_mlkem(512, key_exchange)) {
+          bs_free(&key_exchange);
+          continue;
+        }
 
       } else if (nid_type == NID_TYPE_MLKEM768) {
         /* Only defined for TLS v1.3. */
         if (tls_version != TLSv1_3)
           continue;
 
-        bs_append_mlkem(768, key_exchange);
+        if (!bs_append_mlkem(768, key_exchange)) {
+          bs_free(&key_exchange);
+          continue;
+        }
 
       } else if (nid_type == NID_TYPE_MLKEM1024) {
         /* Only defined for TLS v1.3. */
         if (tls_version != TLSv1_3)
           continue;
 
-        bs_append_mlkem(1024, key_exchange);
+        if (!bs_append_mlkem(1024, key_exchange)) {
+          bs_free(&key_exchange);
+          continue;
+        }
 
       } else if (nid_type == NID_TYPE_X25519MLKEM768) {
         /* Only defined for TLS v1.3. */
         if (tls_version != TLSv1_3)
           continue;
 
-        bs_append_mlkem(768, key_exchange);
-        bs_append_x25519_pubkey(key_exchange);
+        if (!bs_append_mlkem(768, key_exchange) || !bs_append_x25519_pubkey(key_exchange)) {
+          bs_free(&key_exchange);
+          continue;
+        }
 
       } else if (nid_type == NID_TYPE_X25519Kyber768Draft00) {
         /* Only defined for TLS v1.3. */
@@ -5949,8 +5991,10 @@ int testSupportedGroups(struct sslCheckOptions *options) {
          * the Kyber768 public key (draft-tls-westerbaan-xyber768d00, section 3).
          * An ML-KEM-768 encapsulation key has the same encoding as a Kyber768
          * public key. */
-        bs_append_x25519_pubkey(key_exchange);
-        bs_append_mlkem(768, key_exchange);
+        if (!bs_append_x25519_pubkey(key_exchange) || !bs_append_mlkem(768, key_exchange)) {
+          bs_free(&key_exchange);
+          continue;
+        }
 
       } else if ((nid_type == NID_TYPE_SECP256R1MLKEM768) || (nid_type == NID_TYPE_SECP384R1MLKEM1024)) {
         /* Only defined for TLS v1.3. */
@@ -6327,7 +6371,10 @@ int testSignatureAlgorithms(struct sslCheckOptions *options) {
         tlsExtensionAddSupportedGroups(tls_version, tls_extensions);
 
         /* Add key shares for X25519 & X25519MLKEM768. */
-        tlsExtensionAddDefaultKeyShare(tls_extensions);
+        if (!tlsExtensionAddDefaultKeyShare(tls_extensions)) {
+          bs_free(&tls_extensions);
+          continue;
+        }
 
         /* Add the supported_versions extension to signify we are using TLS v1.3. */
         tlsExtensionAddTLSv1_3(tls_extensions);
