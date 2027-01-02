@@ -1379,6 +1379,30 @@ const char* printableSslMethod(const SSL_METHOD *sslMethod)
     return "unknown SSL_METHOD";
 }
 
+// Read an exact number of bytes from a socket, accounting for partial recv()s.
+static int recvExact(int sockfd, unsigned char *buf, size_t len)
+{
+    size_t received = 0;
+
+    while (received < len)
+    {
+        ssize_t n = recv(sockfd, (char *)(buf + received), len - received, 0);
+        if (n < 0)
+        {
+#ifndef _WIN32
+            if (errno == EINTR)
+                continue;
+#endif
+            return 0;
+        }
+        if (n == 0)
+            return 0;
+        received += (size_t)n;
+    }
+
+    return 1;
+}
+
 // Test for Heartbleed
 int testHeartbleed(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
 {
@@ -1440,34 +1464,32 @@ int testHeartbleed(struct sslCheckOptions *options, const SSL_METHOD *sslMethod)
             exit(1);
         }
 
-        char hbbuf[65536];
+        unsigned char hbbuf[65536];
 
         while(1)
         {
             memset(hbbuf, 0, sizeof(hbbuf));
 
             // Read 5 byte header
-            int readResult = recv(socketDescriptor, hbbuf, 5, 0);
-            if (readResult <= 0)
+            if (!recvExact(socketDescriptor, hbbuf, 5))
             {
                 break;
             }
 
-            char typ = hbbuf[0];
+            unsigned char typ = hbbuf[0];
 
             // Combine 2 bytes to get payload length
-            uint16_t ln = hbbuf[4] | hbbuf[3] << 8;
+            uint16_t ln = (uint16_t)(((unsigned int)hbbuf[3] << 8) | hbbuf[4]);
 
             // Debugging
 /*
-            uint16_t ver = hbbuf[2] | hbbuf[1] << 8;
-            printf("%hhX %hhX %hhX %hhX %hhX - %d %d %d\n", hbbuf[0], hbbuf[1], hbbuf[2], hbbuf[3], hbbuf[4], typ, ver, ln);
+            uint16_t ver = (uint16_t)(((unsigned int)hbbuf[1] << 8) | hbbuf[2]);
+            printf("%hhX %hhX %hhX %hhX %hhX - %u %u %u\n", hbbuf[0], hbbuf[1], hbbuf[2], hbbuf[3], hbbuf[4], typ, ver, ln);
 */
             memset(hbbuf, 0, sizeof(hbbuf));
 
             // Read rest of record
-            readResult = recv(socketDescriptor, hbbuf, ln, 0);
-            if (readResult <= 0)
+            if (!recvExact(socketDescriptor, hbbuf, ln))
             {
                 break;
             }
